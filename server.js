@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { createClient } from '@libsql/client';
 import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
 dotenv.config();
 
@@ -13,7 +14,7 @@ const app = express();
 // ============================================================================
 const origensPermitidas = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
-  .map((o) => o.trim())
+  .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
 if (origensPermitidas.length === 0) {
@@ -332,7 +333,8 @@ app.delete('/api/admin/excluir-cliente', autenticarGoogle, exigirAdmin, async (r
 
 export { app };
 
-const isMainModule = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMainModule =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMainModule) {
   const PORT = process.env.PORT || 3001;
   app.listen(PORT, () => {

@@ -12,6 +12,7 @@ import {
   obterDataHojeISO,
   formataDataBrasil,
   formataDataIso,
+  converterDataBRParaTimestamp,
 } from '../utils/formatters';
 
 const CATEGORIAS = [
@@ -213,15 +214,20 @@ export default function Despesas() {
 
   const despesasFiltradas = useMemo(() => {
     const termo = termoBusca.trim().toLowerCase();
-    return despesas.filter((d) => {
-      if (filtroStatus !== 'TODOS' && d.status !== filtroStatus) return false;
-      if (filtroCategoria !== 'TODAS' && d.categoria !== filtroCategoria) return false;
-      if (!termo) return true;
-      return (
-        String(d.descricao || '').toLowerCase().includes(termo) ||
-        String(d.categoria || '').toLowerCase().includes(termo)
-      );
-    });
+    return despesas
+      .filter((d) => {
+        if (filtroStatus !== 'TODOS' && d.status !== filtroStatus) return false;
+        if (filtroCategoria !== 'TODAS' && d.categoria !== filtroCategoria) return false;
+        if (!termo) return true;
+        return (
+          String(d.descricao || '').toLowerCase().includes(termo) ||
+          String(d.categoria || '').toLowerCase().includes(termo)
+        );
+      })
+      .sort((a, b) => {
+        const diffData = converterDataBRParaTimestamp(b.data) - converterDataBRParaTimestamp(a.data);
+        return diffData !== 0 ? diffData : String(b.id).localeCompare(String(a.id));
+      });
   }, [despesas, termoBusca, filtroStatus, filtroCategoria]);
 
   return (

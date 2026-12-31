@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  gerarId,
   limparNumero,
   formatarMoeda,
   aplicarMascaraMoeda,
@@ -13,6 +14,13 @@ import {
 } from '../formatters';
 
 describe('formatters', () => {
+  it('gera IDs únicos com prefixo de timestamp ordenável', () => {
+    const id1 = gerarId();
+    const id2 = gerarId();
+    expect(id1).toMatch(/^\d{13}-[a-z0-9]{8}$/i);
+    expect(id1).not.toBe(id2);
+  });
+
   it('converte diferentes formatos numéricos e monetários com limparNumero', () => {
     expect(limparNumero(42.5)).toBe(42.5);
     expect(limparNumero('R$ 1.250,50')).toBe(1250.5);

@@ -15,6 +15,8 @@ import {
   formatarMoeda,
   obterDataHojeISO,
   obterDataHojeBR,
+  formataDataIso,
+  converterDataBRParaTimestamp,
   aplicarMascaraCPF,
   aplicarMascaraTelefone,
   formatarCPFExibicao,
@@ -24,6 +26,7 @@ import {
   parseStatusParcelas,
   calcularVencimentos,
   calcularSaldoDevedorVenda,
+  vendaEstaQuitada,
 } from '../utils/financeiro';
 import { gerarPayloadPix } from '../utils/pix';
 
@@ -193,6 +196,7 @@ export default function Clientes() {
     setNovoCliente({
       ...estadoInicial,
       ...cliente,
+      dataNascimento: formataDataIso(cliente.dataNascimento),
       cpf: formatarCPFExibicao(cliente.cpf),
       telefone: formatarTelefoneExibicao(cliente.telefone),
     });
@@ -202,7 +206,16 @@ export default function Clientes() {
   };
 
   const handleDeletar = async (id) => {
-    if (window.confirm('Atenção: Tem certeza que deseja excluir este cliente definitivamente?')) {
+    const saldoAberto = vendas
+      .filter((v) => String(v.clienteId) === String(id))
+      .reduce((acc, v) => acc + calcularSaldoDevedorVenda(v), 0);
+
+    const mensagemConfirmacao =
+      saldoAberto > 0
+        ? `ATENÇÃO: Este cliente ainda possui ${formatarMoeda(saldoAberto)} em aberto no crediário! Excluir o cadastro manterá o valor em Cobranças como "Cliente Removido". Deseja continuar mesmo assim?`
+        : 'Atenção: Tem certeza que deseja excluir este cliente definitivamente?';
+
+    if (window.confirm(mensagemConfirmacao)) {
       setProcessandoAcao(true);
       const sucesso = await deletarLinha(tokenGoogle, idPlanilha, 'Clientes', id);
       if (sucesso && !sucesso.error) {
@@ -285,7 +298,10 @@ export default function Clientes() {
       clienteHistorico
         ? vendas
             .filter((v) => String(v.clienteId) === String(clienteHistorico.id))
-            .sort((a, b) => String(b.id).localeCompare(String(a.id)))
+            .sort((a, b) => {
+              const diffData = converterDataBRParaTimestamp(b.data) - converterDataBRParaTimestamp(a.data);
+              return diffData !== 0 ? diffData : String(b.id).localeCompare(String(a.id));
+            })
         : [],
     [clienteHistorico, vendas]
   );
@@ -301,10 +317,10 @@ export default function Clientes() {
     const arrayStatus = parseStatusParcelas(compra.statusPago, numParcelas);
 
     arrayStatus[indice] = novaData ? novaData : 'NÃO';
-    let novoStatusString = arrayStatus.join('|');
-
-    if (arrayStatus.every((s) => s !== 'NÃO')) novoStatusString = 'SIM';
-    else if (arrayStatus.every((s) => s === 'NÃO')) novoStatusString = 'NÃO';
+    // Preserva as datas exatas de pagamento de cada parcela para manter o fluxo de caixa histórico fiel
+    const novoStatusString = arrayStatus.every((s) => s === 'NÃO')
+      ? 'NÃO'
+      : arrayStatus.join('|');
 
     const valoresAtualizados = [
       compra.id,
@@ -363,35 +379,46 @@ export default function Clientes() {
 
     if (window.confirm(`Confirma a quitação total (${formatarMoeda(saldoDevedor)})?`)) {
       setProcessandoAcao(true);
+      const dataHoje = obterDataHojeBR();
       const comprasPendentes = historicoCompras.filter(
-        (v) => v.formaPagamento === 'Crediário' && v.statusPago !== 'SIM'
+        (v) => v.formaPagamento === 'Crediário' && !vendaEstaQuitada(v)
       );
 
-      const atualizacoes = comprasPendentes.map((compra) => ({
-        id: compra.id,
-        valores: [
-          compra.id,
-          compra.data,
-          compra.produto,
-          compra.quantidade,
-          compra.valorUnitario,
-          compra.total,
-          compra.clienteId,
-          compra.formaPagamento,
-          compra.parcelasCartao,
-          compra.valorEntrada,
-          compra.dataPrimeiraParcela,
-          'SIM',
-        ],
-      }));
+      const novoStatusPorId = new Map();
+      const atualizacoes = comprasPendentes.map((compra) => {
+        const numParcelas = Number(compra.parcelasCartao) || 1;
+        const arrayStatus = parseStatusParcelas(compra.statusPago, numParcelas).map((s) =>
+          s === 'NÃO' ? dataHoje : s
+        );
+        const novoStatus = arrayStatus.join('|');
+        novoStatusPorId.set(String(compra.id), novoStatus);
+
+        return {
+          id: compra.id,
+          valores: [
+            compra.id,
+            compra.data,
+            compra.produto,
+            compra.quantidade,
+            compra.valorUnitario,
+            compra.total,
+            compra.clienteId,
+            compra.formaPagamento,
+            compra.parcelasCartao,
+            compra.valorEntrada,
+            compra.dataPrimeiraParcela,
+            novoStatus,
+          ],
+        };
+      });
 
       const salvo = await editarMultiplasLinhas(tokenGoogle, idPlanilha, 'Vendas', atualizacoes);
 
       if (salvo && !salvo.error) {
         setVendas((prev) =>
           prev.map((v) =>
-            String(v.clienteId) === String(clienteHistorico.id) && v.formaPagamento === 'Crediário'
-              ? { ...v, statusPago: 'SIM' }
+            novoStatusPorId.has(String(v.id))
+              ? { ...v, statusPago: novoStatusPorId.get(String(v.id)) }
               : v
           )
         );
@@ -858,11 +885,13 @@ export default function Clientes() {
                         : [];
                       const isExpanded = compraExpandida === compra.id;
 
+                      const quitada = vendaEstaQuitada(compra);
+
                       return (
                         <div
                           key={compra.id}
                           className={`bg-white rounded-2xl border transition-all duration-200 overflow-hidden w-full ${
-                            isCrediario && compra.statusPago !== 'SIM'
+                            isCrediario && !quitada
                               ? 'border-orange-200 shadow-md ring-1 ring-orange-50'
                               : 'border-gray-200 shadow-sm'
                           }`}
@@ -900,7 +929,7 @@ export default function Clientes() {
                                   <span className="text-green-700 bg-green-50 border border-green-200 px-2 sm:px-3 py-0.5 sm:py-1 rounded-md text-[9px] sm:text-xs font-bold uppercase tracking-wider">
                                     Totalmente Pago
                                   </span>
-                                ) : compra.statusPago === 'SIM' ? (
+                                ) : quitada ? (
                                   <span className="text-green-700 bg-green-50 border border-green-200 px-2 sm:px-3 py-0.5 sm:py-1 rounded-md text-[9px] sm:text-xs font-bold uppercase tracking-wider">
                                     Dívida Quitada
                                   </span>

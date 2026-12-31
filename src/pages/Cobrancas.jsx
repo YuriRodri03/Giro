@@ -6,7 +6,7 @@ import {
   converterDataBRParaTimestamp,
   formatarTelefoneExibicao,
 } from '../utils/formatters';
-import { parseStatusParcelas, calcularVencimentos } from '../utils/financeiro';
+import { parseStatusParcelas, calcularVencimentos, vendaEstaQuitada } from '../utils/financeiro';
 
 export default function Cobrancas() {
   const { vendas, clientes, nomeLoja } = useContext(AppContext);
@@ -22,17 +22,21 @@ export default function Cobrancas() {
     const hojeTempo = new Date().setHours(0, 0, 0, 0);
 
     vendas.forEach((v) => {
-      if (v.formaPagamento === 'Crediário' && v.statusPago !== 'SIM') {
+      if (v.formaPagamento === 'Crediário' && !vendaEstaQuitada(v)) {
         const numParcelas = Number(v.parcelasCartao) || 1;
         const arrayStatus = parseStatusParcelas(v.statusPago, numParcelas);
         const valorParcela = (limparNumero(v.total) - limparNumero(v.valorEntrada)) / numParcelas;
         const vencimentos = calcularVencimentos(v.dataPrimeiraParcela, numParcelas);
 
-        const cli = clientes.find((c) => String(c.id) === String(v.clienteId));
-        if (!cli) return;
+        const cli = clientes.find((c) => String(c.id) === String(v.clienteId)) || {
+          id: v.clienteId || 'REMOVIDO',
+          nome: 'Cliente Removido',
+          telefone: '',
+        };
 
-        if (!devedoresMap[v.clienteId]) {
-          devedoresMap[v.clienteId] = {
+        const chaveCliente = String(cli.id);
+        if (!devedoresMap[chaveCliente]) {
+          devedoresMap[chaveCliente] = {
             cliente: cli,
             totalDevidoCritico: 0,
             parcelasCriticas: [],
@@ -55,8 +59,8 @@ export default function Cobrancas() {
             }
 
             if (statusTempo === 'ATRASADO' || statusTempo === 'HOJE') {
-              devedoresMap[v.clienteId].totalDevidoCritico += valorParcela;
-              devedoresMap[v.clienteId].parcelasCriticas.push({
+              devedoresMap[chaveCliente].totalDevidoCritico += valorParcela;
+              devedoresMap[chaveCliente].parcelasCriticas.push({
                 vendaId: v.id,
                 produto: v.produto,
                 numParcela: idx + 1,

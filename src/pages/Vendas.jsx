@@ -19,8 +19,9 @@ import {
   obterDataHojeISO,
   formataDataBrasil,
   formataDataIso,
+  converterDataBRParaTimestamp,
 } from '../utils/formatters';
-import { getFluxosDeCaixa } from '../utils/financeiro';
+import { getFluxosDeCaixa, vendaEstaQuitada } from '../utils/financeiro';
 
 export default function Vendas() {
   const { vendas, setVendas, clientes, produtos, setProdutos, tokenGoogle, idPlanilha, nomeLoja } =
@@ -508,7 +509,10 @@ export default function Vendas() {
         const [, vMes, vAno] = String(v.data).split('/');
         return vMes === filtroMes && vAno === filtroAno;
       })
-      .sort((a, b) => String(b.id).localeCompare(String(a.id)));
+      .sort((a, b) => {
+        const diffData = converterDataBRParaTimestamp(b.data) - converterDataBRParaTimestamp(a.data);
+        return diffData !== 0 ? diffData : String(b.id).localeCompare(String(a.id));
+      });
   }, [vendas, filtroMes, filtroAno]);
 
   // Motor financeiro unificado com o Dashboard: soma todas as entradas reais recebidas no mês
@@ -1014,7 +1018,7 @@ export default function Vendas() {
                           Venc. 1ª: <strong className="text-gray-800">{venda.dataPrimeiraParcela}</strong>
                         </div>
                       )}
-                      {venda.formaPagamento === 'Crediário' && venda.statusPago !== 'SIM' && (
+                      {venda.formaPagamento === 'Crediário' && !vendaEstaQuitada(venda) && (
                         <span className="inline-block mt-2 text-[9px] font-bold text-red-600 bg-red-50 border border-red-100 px-2 py-0.5 rounded uppercase tracking-widest">
                           A Receber
                         </span>

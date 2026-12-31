@@ -119,8 +119,21 @@ export const calcularValoresDaVenda = (venda) => {
   return { valorCaixa, valorPendente, totalVenda };
 };
 
+export const vendaEstaQuitada = (venda) => {
+  if (!venda) return true;
+  if (venda.formaPagamento !== 'Crediário') return true;
+  const statusStr =
+    venda.statusPago === null || venda.statusPago === undefined
+      ? ''
+      : String(venda.statusPago).trim();
+  if (statusStr === 'SIM') return true;
+  const numParcelas = Math.max(1, Number(venda.parcelasCartao) || 1);
+  const statusArray = parseStatusParcelas(statusStr, numParcelas);
+  return statusArray.every((s) => s !== 'NÃO');
+};
+
 export const calcularSaldoDevedorVenda = (venda) => {
-  if (!venda || venda.formaPagamento !== 'Crediário' || venda.statusPago === 'SIM') {
+  if (!venda || vendaEstaQuitada(venda)) {
     return 0;
   }
   const { valorPendente } = calcularValoresDaVenda(venda);

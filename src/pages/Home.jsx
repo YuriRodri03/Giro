@@ -3,7 +3,7 @@ import { useCallback, useContext, useState, useEffect } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { AppContext } from '../utils/AppContext';
 import { useGoogleAuth } from '../hooks/useGoogleAuth';
-import { INFINITEPAY_HANDLE } from '../config/api';
+import { API_URL, INFINITEPAY_HANDLE } from '../config/api';
 import AlertaFlutuante from '../components/AlertaFlutuante';
 import QrCodeImage from '../components/QrCodeImage';
 
@@ -39,6 +39,12 @@ export default function Home() {
       setMostrarModalPagamento(true);
     },
   });
+
+  // Ping silencioso para acordar o servidor no Render antes do usuário clicar em Login
+  useEffect(() => {
+    if (tokenGoogle) return;
+    fetch(`${API_URL}/api/health`).catch(() => {});
+  }, [tokenGoogle]);
 
   // Abre modal de renovação caso redirecionado da Navbar por assinatura inativa/vencida
   useEffect(() => {
