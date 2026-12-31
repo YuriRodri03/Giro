@@ -930,13 +930,13 @@ export default function Clientes() {
         {/* MODAL PRINCIPAL: HISTÓRICO E CARNÊ */}
         {clienteHistorico && (
           <div
-            className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-40 p-3 sm:p-6"
+            className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-[60] p-3 sm:p-6 pt-safe pb-safe"
             onClick={() => {
               if (!processandoAcao) setClienteHistorico(null);
             }}
           >
             <div
-              className="bg-white w-full max-w-5xl rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-fade-in-down border border-gray-100"
+              className="bg-white w-full max-w-5xl rounded-2xl shadow-2xl flex flex-col max-h-[88dvh] overflow-hidden animate-fade-in-down border border-gray-100"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-4 sm:p-6 lg:p-7 border-b border-gray-100 flex justify-between items-center bg-white z-10 shadow-sm w-full">
@@ -1270,13 +1270,13 @@ export default function Clientes() {
         {/* SUB-MODAL: DATA DE RECEBIMENTO */}
         {parcelaEmPagamento && (
           <div
-            className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+            className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-[65] p-4 pt-safe pb-safe"
             onClick={() => {
               if (!processandoAcao) setParcelaEmPagamento(null);
             }}
           >
             <div
-              className="bg-white rounded-2xl shadow-2xl p-6 sm:p-8 w-full max-w-sm animate-fade-in-down border border-gray-100 relative overflow-hidden"
+              className="bg-white rounded-2xl shadow-2xl p-6 sm:p-8 w-full max-w-sm max-h-[88dvh] overflow-y-auto animate-fade-in-down border border-gray-100 relative"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="absolute top-0 left-0 w-full h-1.5 bg-blue-500"></div>

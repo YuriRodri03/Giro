@@ -424,13 +424,13 @@ export default function Operacoes() {
       {/* MODAL DE EDIÇÃO DE ASSINATURA */}
       {editandoUsuario && (
         <div
-          className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-[60] p-4 pt-safe pb-safe"
           onClick={() => {
             if (!salvando) setEditandoUsuario(null);
           }}
         >
           <div
-            className="bg-white rounded-3xl shadow-2xl w-full max-w-md animate-fade-in-down overflow-hidden"
+            className="bg-white rounded-3xl shadow-2xl w-full max-w-md max-h-[88dvh] overflow-y-auto animate-fade-in-down"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-6 sm:p-7 border-b border-gray-100 flex items-start justify-between gap-4">

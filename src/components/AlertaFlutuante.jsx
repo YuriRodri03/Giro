@@ -93,7 +93,7 @@ export default function AlertaFlutuante({ mensagem, tipo = 'sucesso', tempo = 40
     <div
       role="status"
       aria-live="polite"
-      className={`fixed top-4 left-4 right-4 sm:top-24 sm:left-auto sm:right-6 z-[60] transition-all duration-300 transform ${
+      className={`fixed top-safe-toast left-4 right-4 sm:left-auto sm:right-6 z-[80] transition-all duration-300 transform ${
         !animarSaida ? 'translate-y-0 opacity-100' : 'translate-y-[-20px] sm:translate-x-full opacity-0'
       }`}
     >

@@ -287,12 +287,12 @@ export default function Dashboard() {
 
       {/* CONTROLES / TABS */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 w-full">
-        <div className="w-full lg:w-max overflow-x-auto pb-1 lg:pb-0 hide-scrollbar">
-          <div className="flex space-x-1.5 bg-gray-100 p-1.5 min-w-max shadow-inner rounded-xl">
+        <div className="w-full lg:w-auto">
+          <div className="grid grid-cols-3 lg:inline-flex gap-1 sm:gap-1.5 bg-gray-100 p-1.5 shadow-inner rounded-xl w-full lg:w-auto">
             <button
               type="button"
               onClick={() => setAbaAtiva('geral')}
-              className={`px-4 sm:px-5 py-2.5 rounded-lg font-bold text-sm transition-all whitespace-nowrap cursor-pointer ${
+              className={`px-1.5 sm:px-5 py-2.5 rounded-lg font-bold text-[11px] min-[360px]:text-xs sm:text-sm transition-all text-center whitespace-nowrap cursor-pointer ${
                 abaAtiva === 'geral' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
               }`}
             >
@@ -301,7 +301,7 @@ export default function Dashboard() {
             <button
               type="button"
               onClick={() => setAbaAtiva('mensal')}
-              className={`px-4 sm:px-5 py-2.5 rounded-lg font-bold text-sm transition-all whitespace-nowrap cursor-pointer ${
+              className={`px-1.5 sm:px-5 py-2.5 rounded-lg font-bold text-[11px] min-[360px]:text-xs sm:text-sm transition-all text-center whitespace-nowrap cursor-pointer ${
                 abaAtiva === 'mensal' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
               }`}
             >
@@ -310,7 +310,7 @@ export default function Dashboard() {
             <button
               type="button"
               onClick={() => setAbaAtiva('anual')}
-              className={`px-4 sm:px-5 py-2.5 rounded-lg font-bold text-sm transition-all whitespace-nowrap cursor-pointer ${
+              className={`px-1.5 sm:px-5 py-2.5 rounded-lg font-bold text-[11px] min-[360px]:text-xs sm:text-sm transition-all text-center whitespace-nowrap cursor-pointer ${
                 abaAtiva === 'anual' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
               }`}
             >

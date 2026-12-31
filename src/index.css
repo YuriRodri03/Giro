@@ -5,10 +5,46 @@
 }
 
 @layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overflow-x: clip;
+  }
+
   body {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+    background-color: #f9fafb;
+  }
+
+  /* Evita bordas/larguras quebradas no Safari iOS para selects e inputs de data */
+  select {
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem 1rem;
+    padding-right: 2.25rem;
+  }
+
+  input[type='date'] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 2.75rem;
+  }
+
+  /* Impede o zoom automático do Safari iOS ao focar campos com fonte < 16px */
+  @media (max-width: 1023px) {
+    input:not([type='checkbox']):not([type='radio']),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
 }
 
@@ -58,6 +94,41 @@
   display: none;
 }
 
+/* Utilitários de Safe Area para iPhone (Notch / Dynamic Island / Home Indicator) */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.h-navbar-safe {
+  height: calc(4rem + env(safe-area-inset-top, 0px));
+}
+
+@media (min-width: 640px) {
+  .h-navbar-safe {
+    height: calc(5rem + env(safe-area-inset-top, 0px));
+  }
+}
+
+.pb-bottom-nav {
+  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .pb-bottom-nav {
+    padding-bottom: 0;
+  }
+}
+
+.top-safe-toast {
+  top: calc(1rem + env(safe-area-inset-top, 0px));
+}
+
+@media (min-width: 640px) {
+  .top-safe-toast {
+    top: calc(6rem + env(safe-area-inset-top, 0px));
+  }
 }

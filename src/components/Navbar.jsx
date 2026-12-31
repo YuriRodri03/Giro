@@ -197,7 +197,7 @@ export default function Navbar() {
         />
       )}
 
-      <nav className="bg-gray-900/95 backdrop-blur-md border-b border-gray-800/60 shadow-sm fixed top-0 left-0 z-50 w-full transition-all print:hidden">
+      <nav className="bg-gray-900/95 backdrop-blur-md border-b border-gray-800/60 shadow-sm fixed top-0 left-0 z-50 w-full pt-safe transition-all print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16 sm:h-20">
             <div className="flex-shrink-0 flex items-center">
@@ -318,7 +318,7 @@ export default function Navbar() {
 
         {/* DRAWER MOBILE */}
         {menuMobileAberto && tokenGoogle && (
-          <div className="lg:hidden bg-gray-900/98 backdrop-blur-xl border-t border-gray-800 absolute w-full shadow-2xl rounded-b-3xl animate-fade-in-down max-h-[80vh] overflow-y-auto">
+          <div className="lg:hidden bg-gray-900/98 backdrop-blur-xl border-t border-gray-800 absolute w-full shadow-2xl rounded-b-3xl animate-fade-in-down max-h-[80dvh] overflow-y-auto">
             <div className="px-4 pt-4 pb-5 space-y-1.5">
               {itensNavegacao.map((item) => {
                 const Icone = item.Icone;
@@ -356,8 +356,8 @@ export default function Navbar() {
         )}
       </nav>
 
-      {/* ESPAÇADOR DA NAVBAR FIXA */}
-      <div className="h-16 sm:h-20 w-full opacity-0 pointer-events-none print:hidden"></div>
+      {/* ESPAÇADOR DA NAVBAR FIXA (inclui safe-area-inset-top no iPhone) */}
+      <div className="h-navbar-safe w-full opacity-0 pointer-events-none print:hidden"></div>
 
       {/* BARRA INFERIOR FIXA NO MOBILE (PWA) PARA LOJISTAS */}
       {tokenGoogle && !isAdmin && (
@@ -413,8 +413,8 @@ export default function Navbar() {
       )}
 
       {mostrarModalConfiguracao && (
-        <div className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white p-8 sm:p-10 rounded-3xl shadow-2xl max-w-md w-full border border-gray-100 animate-fade-in-down">
+        <div className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-[60] p-4 pt-safe pb-safe">
+          <div className="bg-white p-6 sm:p-10 rounded-3xl shadow-2xl max-w-md w-full max-h-[88dvh] overflow-y-auto border border-gray-100 animate-fade-in-down">
             <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-5">
               <Rocket className="w-6 h-6" />
             </div>

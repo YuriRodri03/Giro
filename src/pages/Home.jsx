@@ -386,11 +386,11 @@ export default function Home() {
       {/* MODAL 1: ACEITE DOS TERMOS */}
       {mostrarTermosLogin && (
         <div
-          className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-[60] p-4 pt-safe pb-safe"
           onClick={() => setMostrarTermosLogin(false)}
         >
           <div
-            className="bg-white w-full max-w-lg rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-fade-in-down border border-gray-100"
+            className="bg-white w-full max-w-lg rounded-3xl shadow-2xl flex flex-col max-h-[88dvh] overflow-hidden animate-fade-in-down border border-gray-100"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-6 sm:p-8 border-b border-gray-100 bg-white flex items-start justify-between gap-4">
@@ -480,11 +480,11 @@ export default function Home() {
       {/* MODAL 2: TELA DE PAGAMENTO */}
       {mostrarModalPagamento && (
         <div
-          className="fixed inset-0 bg-gray-900/90 backdrop-blur-md flex items-center justify-center z-50 p-4"
+          className="fixed inset-0 bg-gray-900/90 backdrop-blur-md flex items-center justify-center z-[60] p-4 pt-safe pb-safe"
           onClick={() => setMostrarModalPagamento(false)}
         >
           <div
-            className="bg-white w-full max-w-md rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-fade-in-down border border-gray-100"
+            className="bg-white w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl shadow-2xl flex flex-col animate-fade-in-down border border-gray-100"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-6 text-center bg-gray-900 relative">

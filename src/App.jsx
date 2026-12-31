@@ -50,12 +50,12 @@ function AppRoutes() {
   const temBottomNav = Boolean(tokenGoogle && !isAdmin);
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col font-sans text-gray-900 overflow-x-hidden w-full max-w-full">
+    <div className="min-h-dvh bg-gray-50 flex flex-col font-sans text-gray-900 overflow-x-clip w-full max-w-full">
       <Navbar />
 
       <main
         className={`flex-1 w-full max-w-full flex flex-col relative ${
-          temBottomNav ? 'pb-20 lg:pb-0 print:pb-0' : ''
+          temBottomNav ? 'pb-bottom-nav print:pb-0' : ''
         }`}
       >
         <Suspense fallback={<CarregandoPagina />}>
