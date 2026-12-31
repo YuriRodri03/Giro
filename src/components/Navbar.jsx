@@ -1,10 +1,28 @@
 // src/components/Navbar.jsx
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useCallback, useContext, useState } from 'react';
+import { useCallback, useContext, useMemo, useState } from 'react';
+import {
+  LayoutDashboard,
+  Package,
+  ShoppingCart,
+  Receipt,
+  Users,
+  BellRing,
+  Settings,
+  RefreshCw,
+  LogOut,
+  Menu,
+  X,
+  Loader2,
+  Rocket,
+  AlertCircle,
+} from 'lucide-react';
 
 import { AppContext } from '../utils/AppContext';
 import { criarPlanilhaBase } from '../services/googleSheets';
 import { useGoogleAuth } from '../hooks/useGoogleAuth';
+import { converterDataBRParaTimestamp } from '../utils/formatters';
+import { calcularVencimentos, parseStatusParcelas, vendaEstaQuitada } from '../utils/financeiro';
 import AlertaFlutuante from './AlertaFlutuante';
 
 export default function Navbar() {
@@ -25,6 +43,7 @@ export default function Navbar() {
     planilhaVerificada,
     recarregarDados,
     limparSessao,
+    vendas,
   } = useContext(AppContext);
 
   const [inputNomeLoja, setInputNomeLoja] = useState('');
@@ -48,6 +67,33 @@ export default function Navbar() {
         'sucesso'
       ),
   });
+
+  // Conta clientes com parcelas atrasadas ou vencendo hoje para o badge da Navbar
+  const cobrancasCriticasCount = useMemo(() => {
+    if (!tokenGoogle || isAdmin || vendas.length === 0) return 0;
+    const hojeTempo = new Date().setHours(0, 0, 0, 0);
+    const clientesComPendencia = new Set();
+
+    vendas.forEach((v) => {
+      if (v.formaPagamento === 'Crediário' && !vendaEstaQuitada(v)) {
+        const numParcelas = Number(v.parcelasCartao) || 1;
+        const statusArr = parseStatusParcelas(v.statusPago, numParcelas);
+        const vencimentos = calcularVencimentos(v.dataPrimeiraParcela, numParcelas);
+
+        for (let i = 0; i < vencimentos.length; i++) {
+          if (statusArr[i] === 'NÃO') {
+            const ts = converterDataBRParaTimestamp(vencimentos[i]);
+            if (ts > 0 && ts <= hojeTempo) {
+              clientesComPendencia.add(String(v.clienteId || v.id));
+              break;
+            }
+          }
+        }
+      }
+    });
+
+    return clientesComPendencia.size;
+  }, [tokenGoogle, isAdmin, vendas]);
 
   const handleLogout = () => {
     limparSessao(false);
@@ -85,24 +131,48 @@ export default function Navbar() {
     mostrarAlerta('Dados sincronizados com o Google Drive!', 'sucesso');
   };
 
+  const itensNavegacao = useMemo(() => {
+    if (isAdmin) {
+      return [{ to: '/operacoes', label: 'Operações', Icone: Settings }];
+    }
+    return [
+      { to: '/dashboard', label: 'Dashboard', Icone: LayoutDashboard },
+      { to: '/estoque', label: 'Estoque', Icone: Package },
+      { to: '/vendas', label: 'Vendas', Icone: ShoppingCart },
+      { to: '/despesas', label: 'Despesas', Icone: Receipt },
+      { to: '/clientes', label: 'Clientes', Icone: Users },
+      { to: '/cobrancas', label: 'Cobranças', Icone: BellRing, badge: cobrancasCriticasCount },
+    ];
+  }, [isAdmin, cobrancasCriticasCount]);
+
+  const itensBottomNav = useMemo(
+    () => [
+      { to: '/dashboard', label: 'Painel', Icone: LayoutDashboard },
+      { to: '/vendas', label: 'Vendas', Icone: ShoppingCart },
+      { to: '/estoque', label: 'Estoque', Icone: Package },
+      { to: '/clientes', label: 'Clientes', Icone: Users },
+      { to: '/cobrancas', label: 'Cobranças', Icone: BellRing, badge: cobrancasCriticasCount },
+    ],
+    [cobrancasCriticasCount]
+  );
+
   const classesLinkAtivo = (caminho) => {
     const baseClasses =
-      'px-3 xl:px-4 py-2 rounded-xl text-sm font-bold transition-all duration-200 ease-in-out whitespace-nowrap';
+      'px-3 xl:px-3.5 py-2 rounded-xl text-sm font-bold transition-all duration-200 ease-in-out whitespace-nowrap flex items-center gap-2';
     return location.pathname === caminho
       ? `${baseClasses} bg-blue-600 text-white shadow-md shadow-blue-500/20`
-      : `${baseClasses} text-gray-400 hover:bg-gray-800 hover:text-white`;
+      : `${baseClasses} text-gray-300 hover:bg-gray-800 hover:text-white`;
   };
 
   const classesLinkMobileAtivo = (caminho) => {
-    const baseClasses = 'block px-4 py-3 rounded-xl text-base font-bold transition-colors';
+    const baseClasses = 'flex items-center justify-between px-4 py-3 rounded-xl text-base font-bold transition-colors';
     return location.pathname === caminho
       ? `${baseClasses} bg-blue-600 text-white shadow-md`
-      : `${baseClasses} text-gray-400 hover:bg-gray-800 hover:text-white`;
+      : `${baseClasses} text-gray-300 hover:bg-gray-800 hover:text-white`;
   };
 
   const fecharMenuMobile = () => setMenuMobileAberto(false);
 
-  // Só exibe o modal de criação de loja se a busca no Drive concluiu sem erro e confirmou ausência de planilha
   const mostrarModalConfiguracao =
     tokenGoogle &&
     !idPlanilha &&
@@ -127,68 +197,61 @@ export default function Navbar() {
         />
       )}
 
-      <nav className="bg-gray-900/95 backdrop-blur-md border-b border-gray-800/50 shadow-sm fixed top-0 left-0 z-50 w-full transition-all">
+      <nav className="bg-gray-900/95 backdrop-blur-md border-b border-gray-800/60 shadow-sm fixed top-0 left-0 z-50 w-full transition-all print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20">
+          <div className="flex items-center justify-between h-16 sm:h-20">
             <div className="flex-shrink-0 flex items-center">
               <Link
                 to={tokenGoogle ? (isAdmin ? '/operacoes' : '/dashboard') : '/'}
-                className="text-white text-lg sm:text-xl xl:text-2xl font-black tracking-tight flex items-center gap-2 sm:gap-3 truncate max-w-[200px] sm:max-w-none"
+                className="text-white text-lg sm:text-xl font-extrabold tracking-tight flex items-center gap-2.5 sm:gap-3 truncate max-w-[220px] sm:max-w-none"
               >
-                <div className="bg-gradient-to-br from-blue-500 to-indigo-600 p-2 rounded-xl shadow-inner flex-shrink-0 flex items-center justify-center">
-                  <span className="text-xl leading-none">🛒</span>
-                </div>
+                <img
+                  src="/icon.svg"
+                  alt="GIRO"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl shadow-md flex-shrink-0"
+                />
                 <span className="truncate">
                   {!tokenGoogle
-                    ? 'Giro - Sistema de Gestão'
+                    ? 'GIRO'
                     : autenticando || carregandoDados
                       ? 'Sincronizando...'
-                      : nomeLoja || 'Minha Loja'}
+                      : isAdmin
+                        ? 'GIRO Admin'
+                        : nomeLoja || 'Minha Loja'}
                 </span>
               </Link>
             </div>
 
+            {/* MENU DESKTOP */}
             <div className="hidden lg:block">
-              <div className="flex items-center space-x-1 xl:space-x-2">
+              <div className="flex items-center space-x-1 xl:space-x-1.5">
                 {tokenGoogle ? (
                   <>
-                    <Link to="/dashboard" className={classesLinkAtivo('/dashboard')}>
-                      Dashboard
-                    </Link>
-                    <Link to="/estoque" className={classesLinkAtivo('/estoque')}>
-                      Estoque
-                    </Link>
-                    <Link to="/vendas" className={classesLinkAtivo('/vendas')}>
-                      Vendas
-                    </Link>
-                    <Link to="/despesas" className={classesLinkAtivo('/despesas')}>
-                      Despesas
-                    </Link>
-                    <Link to="/clientes" className={classesLinkAtivo('/clientes')}>
-                      Clientes
-                    </Link>
-                    <Link to="/cobrancas" className={classesLinkAtivo('/cobrancas')}>
-                      Cobranças
-                    </Link>
+                    {itensNavegacao.map((item) => {
+                      const Icone = item.Icone;
+                      return (
+                        <Link key={item.to} to={item.to} className={classesLinkAtivo(item.to)}>
+                          <Icone className="w-4 h-4 flex-shrink-0" />
+                          <span>{item.label}</span>
+                          {item.badge > 0 && (
+                            <span className="ml-0.5 px-1.5 py-0.5 text-[10px] font-black leading-none rounded-full bg-red-500 text-white tabular-nums">
+                              {item.badge > 99 ? '99+' : item.badge}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
 
-                    {isAdmin && (
-                      <Link to="/operacoes" className={classesLinkAtivo('/operacoes')}>
-                        ⚙️ Operações
-                      </Link>
-                    )}
-
-                    <div className="flex items-center space-x-2 ml-2 xl:ml-4 pl-4 xl:pl-6 border-l border-gray-800/80 h-8">
+                    <div className="flex items-center space-x-2 ml-2 xl:ml-3 pl-3 xl:pl-5 border-l border-gray-800 h-8">
                       {!isAdmin && (
                         <button
                           type="button"
                           onClick={handleSincronizarManual}
                           disabled={carregandoDados}
                           title="Sincronizar dados do Google Drive"
-                          className="px-3 py-1.5 bg-gray-800/60 hover:bg-gray-800 text-green-400 border border-gray-700/50 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                          className="px-3 py-1.5 bg-gray-800/70 hover:bg-gray-800 text-emerald-400 border border-gray-700/60 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                         >
-                          <div
-                            className={`w-2 h-2 rounded-full ${erroSincronizacao ? 'bg-red-400' : 'bg-green-400 animate-pulse shadow-[0_0_8px_rgba(74,222,128,0.6)]'}`}
-                          ></div>
+                          <RefreshCw className={`w-3.5 h-3.5 ${carregandoDados ? 'animate-spin' : ''}`} />
                           <span className="hidden xl:inline">
                             {carregandoDados ? 'Atualizando...' : 'Sincronizar'}
                           </span>
@@ -197,9 +260,10 @@ export default function Navbar() {
                       <button
                         type="button"
                         onClick={handleLogout}
-                        className="px-4 py-2 text-gray-400 hover:text-red-400 hover:bg-red-500/10 text-sm font-bold rounded-xl transition-all flex items-center cursor-pointer"
+                        className="px-3 py-2 text-gray-400 hover:text-red-400 hover:bg-red-500/10 text-sm font-bold rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
                       >
-                        Sair
+                        <LogOut className="w-4 h-4" />
+                        <span>Sair</span>
                       </button>
                     </div>
                   </>
@@ -216,126 +280,132 @@ export default function Navbar() {
               </div>
             </div>
 
-            <div className="lg:hidden flex items-center">
+            {/* BOTÃO MENU MOBILE */}
+            <div className="lg:hidden flex items-center gap-2">
+              {tokenGoogle && !isAdmin && (
+                <button
+                  type="button"
+                  onClick={handleSincronizarManual}
+                  disabled={carregandoDados}
+                  aria-label="Sincronizar Drive"
+                  className="p-2 rounded-xl text-emerald-400 bg-gray-800/80 hover:bg-gray-800 transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-5 h-5 ${carregandoDados ? 'animate-spin' : ''}`} />
+                </button>
+              )}
               {tokenGoogle ? (
                 <button
                   type="button"
                   onClick={() => setMenuMobileAberto(!menuMobileAberto)}
-                  className="inline-flex items-center justify-center p-2.5 rounded-xl text-gray-300 hover:text-white hover:bg-gray-800 transition-colors focus:outline-none"
+                  aria-label={menuMobileAberto ? 'Fechar menu' : 'Abrir menu'}
+                  className="inline-flex items-center justify-center p-2 rounded-xl text-gray-300 hover:text-white hover:bg-gray-800 transition-colors focus:outline-none"
                 >
-                  <span className="sr-only">Abrir menu principal</span>
-                  {!menuMobileAberto ? (
-                    <svg
-                      className="block h-6 w-6"
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2.5"
-                        d="M4 6h16M4 12h16M4 18h16"
-                      />
-                    </svg>
-                  ) : (
-                    <svg
-                      className="block h-6 w-6"
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2.5"
-                        d="M6 18L18 6M6 6l12 12"
-                      />
-                    </svg>
-                  )}
+                  {menuMobileAberto ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
                 </button>
               ) : (
                 <button
                   type="button"
                   disabled={autenticando}
                   onClick={() => fazerLogin()}
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold rounded-xl shadow-sm transition-all"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold rounded-xl shadow-sm transition-all"
                 >
-                  {autenticando ? '...' : 'Login'}
+                  {autenticando ? '...' : 'Entrar'}
                 </button>
               )}
             </div>
           </div>
         </div>
 
+        {/* DRAWER MOBILE */}
         {menuMobileAberto && tokenGoogle && (
-          <div className="lg:hidden bg-gray-900/95 backdrop-blur-xl border-t border-gray-800 absolute w-full shadow-2xl rounded-b-3xl animate-fade-in-down max-h-[85vh] overflow-y-auto">
-            <div className="px-4 pt-4 pb-6 space-y-1.5">
-              <Link to="/dashboard" onClick={fecharMenuMobile} className={classesLinkMobileAtivo('/dashboard')}>
-                📊 Dashboard
-              </Link>
-              <Link to="/estoque" onClick={fecharMenuMobile} className={classesLinkMobileAtivo('/estoque')}>
-                📦 Estoque
-              </Link>
-              <Link to="/vendas" onClick={fecharMenuMobile} className={classesLinkMobileAtivo('/vendas')}>
-                🛒 Vendas
-              </Link>
-              <Link to="/clientes" onClick={fecharMenuMobile} className={classesLinkMobileAtivo('/clientes')}>
-                👥 Clientes
-              </Link>
-              <Link to="/despesas" onClick={fecharMenuMobile} className={classesLinkMobileAtivo('/despesas')}>
-                💸 Despesas
-              </Link>
-              <Link to="/cobrancas" onClick={fecharMenuMobile} className={classesLinkMobileAtivo('/cobrancas')}>
-                📢 Cobranças
-              </Link>
-
-              {isAdmin && (
-                <Link to="/operacoes" onClick={fecharMenuMobile} className={classesLinkMobileAtivo('/operacoes')}>
-                  ⚙️ Controle de Operações
-                </Link>
-              )}
-            </div>
-            <div className="p-5 border-t border-gray-800 bg-gray-900 rounded-b-3xl">
-              <div className="flex flex-col gap-3">
-                {!isAdmin && (
-                  <button
-                    type="button"
-                    disabled={carregandoDados}
-                    onClick={() => {
-                      fecharMenuMobile();
-                      handleSincronizarManual();
-                    }}
-                    className="flex items-center justify-center gap-2 px-4 py-3 bg-gray-800/80 hover:bg-gray-800 text-green-400 border border-gray-700/50 text-sm font-bold rounded-xl w-full disabled:opacity-50"
+          <div className="lg:hidden bg-gray-900/98 backdrop-blur-xl border-t border-gray-800 absolute w-full shadow-2xl rounded-b-3xl animate-fade-in-down max-h-[80vh] overflow-y-auto">
+            <div className="px-4 pt-4 pb-5 space-y-1.5">
+              {itensNavegacao.map((item) => {
+                const Icone = item.Icone;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    onClick={fecharMenuMobile}
+                    className={classesLinkMobileAtivo(item.to)}
                   >
-                    <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse shadow-[0_0_8px_rgba(74,222,128,0.6)]"></div>
-                    {carregandoDados ? 'Sincronizando...' : '🔄 Sincronizar Drive'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="px-4 py-3 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-sm font-bold rounded-xl transition-colors w-full text-center border border-red-500/20"
-                >
-                  Desconectar do Sistema
-                </button>
-              </div>
+                    <span className="flex items-center gap-3">
+                      <Icone className="w-5 h-5" />
+                      {item.label}
+                    </span>
+                    {item.badge > 0 && (
+                      <span className="px-2 py-0.5 text-xs font-black rounded-full bg-red-500 text-white tabular-nums">
+                        {item.badge > 99 ? '99+' : item.badge}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+            <div className="p-4 border-t border-gray-800 bg-gray-900 rounded-b-3xl">
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="px-4 py-3 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-sm font-bold rounded-xl transition-colors w-full flex items-center justify-center gap-2 border border-red-500/20"
+              >
+                <LogOut className="w-4 h-4" />
+                Desconectar do Sistema
+              </button>
             </div>
           </div>
         )}
       </nav>
 
-      <div className="h-20 w-full opacity-0 pointer-events-none"></div>
+      {/* ESPAÇADOR DA NAVBAR FIXA */}
+      <div className="h-16 sm:h-20 w-full opacity-0 pointer-events-none print:hidden"></div>
+
+      {/* BARRA INFERIOR FIXA NO MOBILE (PWA) PARA LOJISTAS */}
+      {tokenGoogle && !isAdmin && (
+        <nav
+          aria-label="Navegação rápida mobile"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] pb-safe print:hidden"
+        >
+          <div className="grid grid-cols-5 h-16 max-w-lg mx-auto">
+            {itensBottomNav.map((item) => {
+              const Icone = item.Icone;
+              const ativo = location.pathname === item.to;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={`relative flex flex-col items-center justify-center gap-1 transition-colors ${
+                    ativo ? 'text-blue-600' : 'text-gray-400 hover:text-gray-700'
+                  }`}
+                >
+                  {ativo && <span className="absolute top-0 left-3 right-3 h-0.5 bg-blue-600 rounded-b-full"></span>}
+                  <div className="relative">
+                    <Icone className="w-5 h-5" strokeWidth={ativo ? 2.5 : 2} />
+                    {item.badge > 0 && (
+                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 flex items-center justify-center text-[9px] font-black rounded-full bg-red-500 text-white tabular-nums">
+                        {item.badge > 9 ? '9+' : item.badge}
+                      </span>
+                    )}
+                  </div>
+                  <span className={`text-[10px] leading-none ${ativo ? 'font-extrabold' : 'font-semibold'}`}>
+                    {item.label}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       {erroSincronizacao && tokenGoogle && (
-        <div className="bg-red-50 border-b border-red-200 px-4 py-3 text-center text-sm font-bold text-red-700 flex flex-wrap items-center justify-center gap-3">
-          <span>⚠️ {erroSincronizacao}</span>
+        <div className="bg-red-50 border-b border-red-200 px-4 py-3 text-center text-sm font-bold text-red-700 flex flex-wrap items-center justify-center gap-3 print:hidden">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            {erroSincronizacao}
+          </span>
           <button
             type="button"
             onClick={recarregarDados}
-            className="px-3 py-1 bg-red-600 text-white rounded-lg text-xs hover:bg-red-700 transition-colors"
+            className="px-3 py-1 bg-red-600 text-white rounded-lg text-xs hover:bg-red-700 transition-colors cursor-pointer"
           >
             Tentar novamente
           </button>
@@ -345,9 +415,12 @@ export default function Navbar() {
       {mostrarModalConfiguracao && (
         <div className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="bg-white p-8 sm:p-10 rounded-3xl shadow-2xl max-w-md w-full border border-gray-100 animate-fade-in-down">
+            <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-5">
+              <Rocket className="w-6 h-6" />
+            </div>
             <h2 className="text-3xl font-black mb-3 text-gray-900 tracking-tight">Bem-vindo(a)!</h2>
             <p className="text-gray-500 mb-8 text-base leading-relaxed font-medium">
-              Não encontramos um banco de dados ativo. Precisamos criar uma estrutura segura no seu Google Drive. Qual o nome da sua loja?
+              Não encontramos um banco de dados ativo. Vamos criar a planilha segura da sua loja no seu Google Drive. Qual o nome do estabelecimento?
             </p>
 
             <form onSubmit={handleCriarLoja}>
@@ -367,18 +440,22 @@ export default function Navbar() {
               <button
                 type="submit"
                 disabled={criandoPlanilha}
-                className={`w-full py-4 px-6 text-white text-lg font-bold rounded-xl shadow-lg transition-all flex justify-center items-center gap-2 ${
+                className={`w-full py-4 px-6 text-white text-base font-bold rounded-xl shadow-lg transition-all flex justify-center items-center gap-2 cursor-pointer ${
                   criandoPlanilha
                     ? 'bg-gray-400 cursor-not-allowed'
-                    : 'bg-blue-600 hover:bg-blue-700 hover:-translate-y-1'
+                    : 'bg-blue-600 hover:bg-blue-700 hover:-translate-y-0.5'
                 }`}
               >
                 {criandoPlanilha ? (
                   <>
-                    <span className="animate-spin text-xl">⏳</span> Estruturando Banco...
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    Estruturando Banco...
                   </>
                 ) : (
-                  'Criar ERP na Nuvem 🚀'
+                  <>
+                    <Rocket className="w-5 h-5" />
+                    Criar ERP na Nuvem
+                  </>
                 )}
               </button>
             </form>
@@ -387,7 +464,7 @@ export default function Navbar() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="text-sm font-bold text-gray-400 hover:text-red-500 transition-colors"
+                className="text-sm font-bold text-gray-400 hover:text-red-500 transition-colors cursor-pointer"
               >
                 Sair / Trocar de conta Google
               </button>

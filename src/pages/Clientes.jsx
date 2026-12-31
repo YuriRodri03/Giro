@@ -1,5 +1,23 @@
 import { useState, useContext, useEffect, useCallback, useMemo } from 'react';
 import QRCode from 'qrcode';
+import {
+  Users,
+  UserPlus,
+  Plus,
+  X,
+  Search,
+  BookOpen,
+  Pencil,
+  Trash2,
+  Printer,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Wallet,
+  Loader2,
+  Scissors,
+  Banknote,
+} from 'lucide-react';
 import { AppContext } from '../utils/AppContext';
 import {
   adicionarLinha,
@@ -8,7 +26,10 @@ import {
   deletarLinha,
 } from '../services/googleSheets';
 import AlertaFlutuante from '../components/AlertaFlutuante';
+import ModalConfirmacao from '../components/ModalConfirmacao';
 import ProdutoVendaResumo from '../components/ProdutoVendaResumo';
+import { SkeletonLista } from '../components/SkeletonLoader';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import {
   gerarId,
   limparNumero,
@@ -31,8 +52,18 @@ import {
 import { gerarPayloadPix } from '../utils/pix';
 
 export default function Clientes() {
-  const { clientes, setClientes, vendas, setVendas, produtos, setProdutos, tokenGoogle, idPlanilha, nomeLoja } =
-    useContext(AppContext);
+  const {
+    clientes,
+    setClientes,
+    vendas,
+    setVendas,
+    produtos,
+    setProdutos,
+    tokenGoogle,
+    idPlanilha,
+    nomeLoja,
+    carregandoDados,
+  } = useContext(AppContext);
 
   const estadoInicial = {
     nome: '',
@@ -55,6 +86,7 @@ export default function Clientes() {
 
   const [salvando, setSalvando] = useState(false);
   const [processandoAcao, setProcessandoAcao] = useState(false);
+  const [modalConfirmacao, setModalConfirmacao] = useState(null);
 
   const [alerta, setAlerta] = useState({ visivel: false, mensagem: '', tipo: 'sucesso' });
 
@@ -70,11 +102,19 @@ export default function Clientes() {
   const [dataPagamentoParcela, setDataPagamentoParcela] = useState(() => obterDataHojeISO());
   const [compraExpandida, setCompraExpandida] = useState(null);
 
-  // Estado para impressão e PIX (QR Code gerado localmente antes de window.print)
   const [carneParaImprimir, setCarneParaImprimir] = useState(null);
   const [qrCodeCarneDataUrl, setQrCodeCarneDataUrl] = useState('');
   const [chavePix, setChavePix] = useState(() => localStorage.getItem('chavePix') || '');
   const [cidadePix, setCidadePix] = useState(() => localStorage.getItem('cidadePix') || '');
+
+  // Fecha sub-modal primeiro, depois modal principal com ESC
+  useEscapeKey(Boolean(parcelaEmPagamento) && !processandoAcao && !modalConfirmacao, () =>
+    setParcelaEmPagamento(null)
+  );
+  useEscapeKey(
+    Boolean(clienteHistorico) && !parcelaEmPagamento && !modalConfirmacao && !processandoAcao,
+    () => setClienteHistorico(null)
+  );
 
   useEffect(() => {
     fetch('https://servicodados.ibge.gov.br/api/v1/localidades/estados?orderBy=nome')
@@ -123,9 +163,6 @@ export default function Clientes() {
     localStorage.setItem('cidadePix', valor);
   };
 
-  // =========================================================================
-  // FUNÇÕES DE CRUD DO CLIENTE
-  // =========================================================================
   const handleSubmit = async (e) => {
     e.preventDefault();
     fecharAlerta();
@@ -205,32 +242,24 @@ export default function Clientes() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDeletar = async (id) => {
+  const solicitarExclusaoCliente = (cliente) => {
     const saldoAberto = vendas
-      .filter((v) => String(v.clienteId) === String(id))
+      .filter((v) => String(v.clienteId) === String(cliente.id))
       .reduce((acc, v) => acc + calcularSaldoDevedorVenda(v), 0);
 
-    const mensagemConfirmacao =
-      saldoAberto > 0
-        ? `ATENÇÃO: Este cliente ainda possui ${formatarMoeda(saldoAberto)} em aberto no crediário! Excluir o cadastro manterá o valor em Cobranças como "Cliente Removido". Deseja continuar mesmo assim?`
-        : 'Atenção: Tem certeza que deseja excluir este cliente definitivamente?';
-
-    if (window.confirm(mensagemConfirmacao)) {
-      setProcessandoAcao(true);
-      const sucesso = await deletarLinha(tokenGoogle, idPlanilha, 'Clientes', id);
-      if (sucesso && !sucesso.error) {
-        setClientes((prev) => prev.filter((c) => String(c.id) !== String(id)));
-        mostrarAlerta('Cliente removido com sucesso!');
-      } else {
-        mostrarAlerta('Erro ao remover cliente no Google Drive.', 'erro');
-      }
-      setProcessandoAcao(false);
-    }
+    setModalConfirmacao({
+      tipo: 'excluir-cliente',
+      titulo: saldoAberto > 0 ? 'Cliente possui saldo devedor!' : 'Excluir cliente',
+      mensagem:
+        saldoAberto > 0
+          ? `"${cliente.nome}" ainda possui ${formatarMoeda(saldoAberto)} em aberto no crediário. Excluir o cadastro manterá o débito em Cobranças como "Cliente Removido". Deseja continuar?`
+          : `Tem certeza que deseja excluir "${cliente.nome}" definitivamente?`,
+      textoConfirmar: 'Excluir cliente',
+      variante: 'perigo',
+      payload: cliente,
+    });
   };
 
-  // =========================================================================
-  // LÓGICA DE EXCLUSÃO DE VENDA PELO EXTRATO DO CLIENTE
-  // =========================================================================
   const atualizarEstoque = async (nomeProduto, diferencaQtd) => {
     if (diferencaQtd === 0) return;
     const prod = produtos.find((p) => p.nome === nomeProduto);
@@ -246,36 +275,6 @@ export default function Clientes() {
     }
   };
 
-  const handleDeletarVenda = async (idVenda) => {
-    if (window.confirm('Atenção: Excluir esta venda apagará o registro financeiro deste extrato. Continuar?')) {
-      setProcessandoAcao(true);
-      const vendaExcluida = vendas.find((v) => String(v.id) === String(idVenda));
-      const sucesso = await deletarLinha(tokenGoogle, idPlanilha, 'Vendas', idVenda);
-
-      if (sucesso && !sucesso.error) {
-        setVendas((prev) => prev.filter((v) => String(v.id) !== String(idVenda)));
-        const textoProduto = String(vendaExcluida?.produto || '');
-        if (
-          vendaExcluida &&
-          !textoProduto.includes('|') &&
-          window.confirm(`Deseja devolver as ${vendaExcluida.quantidade} unidades ao Estoque?`)
-        ) {
-          const nomeLimpo = textoProduto.replace(/^\d+x\s/, '');
-          await atualizarEstoque(nomeLimpo, limparNumero(vendaExcluida.quantidade));
-          mostrarAlerta('Venda removida e itens devolvidos ao estoque!');
-        } else {
-          mostrarAlerta('Venda removida definitivamente do histórico.');
-        }
-      } else {
-        mostrarAlerta('Erro ao remover a venda no Google Drive.', 'erro');
-      }
-      setProcessandoAcao(false);
-    }
-  };
-
-  // =========================================================================
-  // LÓGICA DE CARNÊS E PARCELAS
-  // =========================================================================
   const clientesFiltrados = useMemo(() => {
     const termo = termoBusca.trim().toLowerCase();
     const digitos = termoBusca.replace(/\D/g, '');
@@ -317,7 +316,6 @@ export default function Clientes() {
     const arrayStatus = parseStatusParcelas(compra.statusPago, numParcelas);
 
     arrayStatus[indice] = novaData ? novaData : 'NÃO';
-    // Preserva as datas exatas de pagamento de cada parcela para manter o fluxo de caixa histórico fiel
     const novoStatusString = arrayStatus.every((s) => s === 'NÃO')
       ? 'NÃO'
       : arrayStatus.join('|');
@@ -364,20 +362,75 @@ export default function Clientes() {
     processarAcaoParcela(parcelaEmPagamento.compra, parcelaEmPagamento.indice, dataFormatada);
   };
 
-  const handleEstornarParcela = (compra, indice) => {
-    if (window.confirm('Confirma o estorno desta parcela? O saldo devedor irá aumentar.')) {
-      processarAcaoParcela(compra, indice, null);
-    }
-  };
+  const executarConfirmacaoModal = async () => {
+    if (!modalConfirmacao) return;
 
-  const handleQuitarTudo = async () => {
-    if (!clienteHistorico) return;
-    if (saldoDevedor <= 0) {
-      mostrarAlerta('Este cliente não tem saldo devedor.', 'aviso');
+    if (modalConfirmacao.tipo === 'excluir-cliente') {
+      const cliente = modalConfirmacao.payload;
+      setProcessandoAcao(true);
+      const sucesso = await deletarLinha(tokenGoogle, idPlanilha, 'Clientes', cliente.id);
+      if (sucesso && !sucesso.error) {
+        setClientes((prev) => prev.filter((c) => String(c.id) !== String(cliente.id)));
+        mostrarAlerta('Cliente removido com sucesso!');
+      } else {
+        mostrarAlerta('Erro ao remover cliente no Google Drive.', 'erro');
+      }
+      setProcessandoAcao(false);
+      setModalConfirmacao(null);
       return;
     }
 
-    if (window.confirm(`Confirma a quitação total (${formatarMoeda(saldoDevedor)})?`)) {
+    if (modalConfirmacao.tipo === 'excluir-venda') {
+      const vendaExcluida = modalConfirmacao.payload;
+      setProcessandoAcao(true);
+      const sucesso = await deletarLinha(tokenGoogle, idPlanilha, 'Vendas', vendaExcluida.id);
+
+      if (sucesso && !sucesso.error) {
+        setVendas((prev) => prev.filter((v) => String(v.id) !== String(vendaExcluida.id)));
+        const textoProduto = String(vendaExcluida?.produto || '');
+        setProcessandoAcao(false);
+
+        if (!textoProduto.includes('|')) {
+          setModalConfirmacao({
+            tipo: 'devolver-estoque',
+            titulo: 'Devolver itens ao estoque?',
+            mensagem: `Venda removida! Deseja devolver as ${vendaExcluida.quantidade} unidades de "${textoProduto.replace(/^\d+x\s/, '')}" ao estoque?`,
+            textoConfirmar: 'Sim, devolver',
+            textoCancelar: 'Não devolver',
+            variante: 'primario',
+            payload: vendaExcluida,
+          });
+        } else {
+          setModalConfirmacao(null);
+          mostrarAlerta('Venda removida definitivamente do histórico.');
+        }
+      } else {
+        setProcessandoAcao(false);
+        setModalConfirmacao(null);
+        mostrarAlerta('Erro ao remover a venda no Google Drive.', 'erro');
+      }
+      return;
+    }
+
+    if (modalConfirmacao.tipo === 'devolver-estoque') {
+      const vendaExcluida = modalConfirmacao.payload;
+      setProcessandoAcao(true);
+      const nomeLimpo = String(vendaExcluida.produto || '').replace(/^\d+x\s/, '');
+      await atualizarEstoque(nomeLimpo, limparNumero(vendaExcluida.quantidade));
+      setProcessandoAcao(false);
+      setModalConfirmacao(null);
+      mostrarAlerta('Itens devolvidos ao estoque!');
+      return;
+    }
+
+    if (modalConfirmacao.tipo === 'estornar-parcela') {
+      const { compra, indice } = modalConfirmacao.payload;
+      setModalConfirmacao(null);
+      await processarAcaoParcela(compra, indice, null);
+      return;
+    }
+
+    if (modalConfirmacao.tipo === 'quitar-tudo') {
       setProcessandoAcao(true);
       const dataHoje = obterDataHojeBR();
       const comprasPendentes = historicoCompras.filter(
@@ -427,12 +480,12 @@ export default function Clientes() {
         mostrarAlerta('Erro ao atualizar o banco de dados.', 'erro');
       }
       setProcessandoAcao(false);
+      setModalConfirmacao(null);
     }
   };
 
   const toggleParcelas = (compraId) => setCompraExpandida(compraExpandida === compraId ? null : compraId);
 
-  // Gera o QR Code PIX localmente antes de acionar window.print(), evitando carnês sem QR Code
   const handleImprimirCarne = async (compra) => {
     const numParcelas = Number(compra.parcelasCartao) || 1;
     const valorParcela = (limparNumero(compra.total) - limparNumero(compra.valorEntrada)) / numParcelas;
@@ -460,6 +513,8 @@ export default function Clientes() {
     });
   };
 
+  const mostrarSkeleton = carregandoDados && clientes.length === 0;
+
   return (
     <>
       <style>{`
@@ -471,7 +526,7 @@ export default function Clientes() {
             background: white !important;
             -webkit-print-color-adjust: exact;
           }
-          nav, header, .h-20 {
+          nav, header, .h-20, .h-16 {
             display: none !important;
           }
           .print-area {
@@ -483,11 +538,28 @@ export default function Clientes() {
         }
       `}</style>
 
-      {/* TELA PRINCIPAL (Oculta na Impressão) */}
-      <div className="font-sans relative max-w-7xl mx-auto space-y-6 sm:space-y-8 p-4 sm:p-6 lg:p-8 w-full overflow-hidden print:hidden">
+      {/* TELA PRINCIPAL */}
+      <div className="font-sans relative max-w-7xl mx-auto space-y-6 sm:space-y-8 p-4 sm:p-6 lg:p-8 w-full print:hidden">
         {alerta.visivel && (
           <AlertaFlutuante mensagem={alerta.mensagem} tipo={alerta.tipo} onClose={fecharAlerta} />
         )}
+
+        <ModalConfirmacao
+          aberto={Boolean(modalConfirmacao)}
+          titulo={modalConfirmacao?.titulo}
+          mensagem={modalConfirmacao?.mensagem}
+          textoConfirmar={modalConfirmacao?.textoConfirmar}
+          textoCancelar={modalConfirmacao?.textoCancelar || 'Cancelar'}
+          variante={modalConfirmacao?.variante}
+          carregando={processandoAcao}
+          onConfirmar={executarConfirmacaoModal}
+          onCancelar={() => {
+            if (modalConfirmacao?.tipo === 'devolver-estoque') {
+              mostrarAlerta('Venda removida definitivamente do histórico.');
+            }
+            setModalConfirmacao(null);
+          }}
+        />
 
         {/* HEADER PAGE */}
         <div className="bg-white p-5 sm:p-8 rounded-2xl shadow-sm border border-gray-100 flex flex-col md:flex-row justify-between md:items-center gap-4 w-full">
@@ -504,7 +576,7 @@ export default function Clientes() {
               setNovoCliente(estadoInicial);
               setMostrarFormulario(!mostrarFormulario);
             }}
-            className={`w-full md:w-auto px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl font-bold shadow-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer ${
+            className={`w-full md:w-auto px-6 sm:px-7 py-3.5 sm:py-4 rounded-xl font-bold shadow-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer ${
               mostrarFormulario
                 ? 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 : 'bg-blue-600 hover:bg-blue-700 text-white'
@@ -512,11 +584,11 @@ export default function Clientes() {
           >
             {mostrarFormulario ? (
               <>
-                <span>✕</span> Fechar Formulário
+                <X className="w-4 h-4" /> Fechar Formulário
               </>
             ) : (
               <>
-                <span>➕</span> Novo Cliente
+                <Plus className="w-4 h-4" /> Novo Cliente
               </>
             )}
           </button>
@@ -526,10 +598,18 @@ export default function Clientes() {
         {mostrarFormulario && (
           <form
             onSubmit={handleSubmit}
-            className="bg-white p-5 sm:p-8 rounded-2xl border border-blue-100 shadow-lg shadow-blue-50 animate-fade-in-down w-full overflow-hidden"
+            className="bg-white p-5 sm:p-8 rounded-2xl border border-blue-100 shadow-lg shadow-blue-50 animate-fade-in-down w-full"
           >
-            <h3 className="text-lg sm:text-xl font-bold text-gray-800 mb-5 sm:mb-6 pb-3 border-b border-gray-100">
-              {editandoId ? '✏️ Atualizar Dados do Cliente' : '👤 Cadastro de Novo Cliente'}
+            <h3 className="text-lg sm:text-xl font-bold text-gray-800 mb-5 sm:mb-6 pb-3 border-b border-gray-100 flex items-center gap-2.5">
+              {editandoId ? (
+                <>
+                  <Pencil className="w-5 h-5 text-blue-600" /> Atualizar Dados do Cliente
+                </>
+              ) : (
+                <>
+                  <UserPlus className="w-5 h-5 text-blue-600" /> Cadastro de Novo Cliente
+                </>
+              )}
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 w-full">
@@ -670,7 +750,7 @@ export default function Clientes() {
               >
                 {salvando ? (
                   <>
-                    <span className="animate-spin">⏳</span> Salvando...
+                    <Loader2 className="w-4 h-4 animate-spin" /> Salvando...
                   </>
                 ) : editandoId ? (
                   'Atualizar Cliente'
@@ -683,8 +763,8 @@ export default function Clientes() {
         )}
 
         {/* BARRA DE BUSCA */}
-        <div className="bg-white px-4 py-3 rounded-xl border border-gray-200 shadow-sm flex items-center">
-          <span className="text-gray-400 text-lg mr-3">🔍</span>
+        <div className="bg-white px-4 py-3 rounded-xl border border-gray-200 shadow-sm flex items-center gap-3">
+          <Search className="w-4 h-4 text-gray-400 flex-shrink-0" />
           <input
             type="text"
             placeholder="Buscar cliente por nome, CPF, telefone ou cidade..."
@@ -694,137 +774,199 @@ export default function Clientes() {
           />
         </div>
 
-        {/* TABELA DE CLIENTES */}
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden w-full">
-          <div className="overflow-x-auto hide-scrollbar w-full">
-            <table className="min-w-full text-left border-collapse whitespace-nowrap">
-              <thead>
-                <tr className="bg-gray-50 border-b border-gray-100 text-[10px] sm:text-xs uppercase tracking-widest text-gray-500 font-bold">
-                  <th className="px-4 sm:px-6 py-4 sm:py-5">Cliente</th>
-                  <th className="px-4 sm:px-6 py-4 sm:py-5 hidden md:table-cell">Contato</th>
-                  <th className="px-4 sm:px-6 py-4 sm:py-5 hidden lg:table-cell">Localidade</th>
-                  <th className="px-4 sm:px-6 py-4 sm:py-5 text-center">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {clientesFiltrados.length === 0 ? (
-                  <tr>
-                    <td colSpan="4" className="p-8 sm:p-12 text-center">
-                      <p className="text-gray-400 text-sm sm:text-base font-medium">
-                        {clientes.length === 0
-                          ? 'Nenhum cliente cadastrado na base.'
-                          : 'Nenhum cliente encontrado para a busca.'}
-                      </p>
-                      {clientes.length === 0 && (
-                        <p className="text-gray-400 text-[10px] sm:text-sm mt-1">
-                          Clique em "Novo Cliente" para começar.
-                        </p>
-                      )}
-                    </td>
-                  </tr>
-                ) : (
-                  clientesFiltrados.map((cliente) => (
-                    <tr key={cliente.id} className="hover:bg-blue-50/30 transition-colors group">
-                      <td className="px-4 sm:px-6 py-3 sm:py-4">
-                        <p className="font-extrabold text-gray-900 text-sm sm:text-base truncate max-w-[150px] sm:max-w-[250px] group-hover:text-blue-700 transition-colors">
-                          {cliente.nome}
-                        </p>
-                        {formatarCPFExibicao(cliente.cpf) && (
-                          <p className="text-[10px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1 font-medium bg-gray-100 px-1.5 sm:px-2 py-0.5 rounded inline-block">
-                            CPF: {formatarCPFExibicao(cliente.cpf)}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-4 sm:px-6 py-3 sm:py-4 hidden md:table-cell">
-                        <p className="text-xs sm:text-sm font-medium text-gray-700 truncate">
-                          {formatarTelefoneExibicao(cliente.telefone)}
-                        </p>
-                        {cliente.email && (
-                          <p className="text-[10px] sm:text-xs text-gray-500 mt-0.5 sm:mt-1 truncate max-w-[200px]">
-                            {cliente.email}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-4 sm:px-6 py-3 sm:py-4 hidden lg:table-cell">
-                        <p className="text-sm font-medium text-gray-700 truncate max-w-[150px]">{cliente.cidade}</p>
-                        <p className="text-xs text-gray-500 mt-1 truncate">{cliente.estado}</p>
-                      </td>
-                      <td className="px-4 sm:px-6 py-3 sm:py-4 text-center">
-                        <div className="flex justify-center items-center space-x-1 sm:space-x-2">
-                          <button
-                            type="button"
-                            onClick={() => setClienteHistorico(cliente)}
-                            disabled={processandoAcao}
-                            className="px-2 sm:px-4 py-1.5 sm:py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg text-[10px] sm:text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
-                            title="Extrato / Recebimentos"
-                          >
-                            <span className="hidden sm:inline">📖 Extrato</span>
-                            <span className="sm:hidden">📖</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleEditar(cliente)}
-                            disabled={processandoAcao}
-                            className="px-2 sm:px-4 py-1.5 sm:py-2 bg-gray-50 text-gray-700 hover:bg-gray-200 rounded-lg text-[10px] sm:text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
-                            title="Editar"
-                          >
-                            ✏️ <span className="hidden sm:inline">Editar</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeletar(cliente.id)}
-                            disabled={processandoAcao}
-                            className="px-2.5 sm:px-3 py-1.5 sm:py-2 text-red-400 hover:text-red-700 hover:bg-red-50 rounded-lg text-[10px] sm:text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
-                            title="Excluir"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+        {/* LISTA / TABELA DE CLIENTES */}
+        {mostrarSkeleton ? (
+          <SkeletonLista linhas={5} />
+        ) : clientesFiltrados.length === 0 ? (
+          <div className="bg-white rounded-2xl shadow-sm border border-dashed border-gray-200 p-10 sm:p-14 text-center">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4">
+              <Users className="w-7 h-7" />
+            </div>
+            <p className="text-gray-800 text-base sm:text-lg font-extrabold">
+              {clientes.length === 0 ? 'Nenhum cliente cadastrado' : 'Nenhum cliente encontrado'}
+            </p>
+            <p className="text-gray-400 text-sm mt-1">
+              {clientes.length === 0
+                ? 'Clique em "Novo Cliente" para cadastrar sua carteira e emitir carnês.'
+                : 'Tente outro termo de busca.'}
+            </p>
           </div>
-        </div>
+        ) : (
+          <>
+            {/* CARDS NO MOBILE */}
+            <div className="md:hidden space-y-3">
+              {clientesFiltrados.map((cliente) => (
+                <div
+                  key={cliente.id}
+                  className="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm space-y-3"
+                >
+                  <div>
+                    <p className="font-extrabold text-gray-900 text-base truncate">{cliente.nome}</p>
+                    <div className="flex flex-wrap items-center gap-2 mt-1">
+                      <span className="text-xs font-medium text-gray-600">
+                        {formatarTelefoneExibicao(cliente.telefone)}
+                      </span>
+                      {formatarCPFExibicao(cliente.cpf) && (
+                        <span className="text-[10px] font-medium bg-gray-100 text-gray-500 px-2 py-0.5 rounded">
+                          CPF: {formatarCPFExibicao(cliente.cpf)}
+                        </span>
+                      )}
+                    </div>
+                    {(cliente.cidade || cliente.estado) && (
+                      <p className="text-xs text-gray-400 mt-1">
+                        {cliente.cidade}
+                        {cliente.estado ? ` - ${cliente.estado}` : ''}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-gray-100 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setClienteHistorico(cliente)}
+                      disabled={processandoAcao}
+                      className="flex-1 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" /> Extrato / Carnê
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleEditar(cliente)}
+                      disabled={processandoAcao}
+                      aria-label="Editar cliente"
+                      className="p-2 bg-gray-100 text-gray-700 rounded-xl"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => solicitarExclusaoCliente(cliente)}
+                      disabled={processandoAcao}
+                      aria-label="Excluir cliente"
+                      className="p-2 bg-red-50 text-red-500 rounded-xl"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* TABELA NO DESKTOP */}
+            <div className="hidden md:block bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden w-full">
+              <div className="overflow-x-auto w-full">
+                <table className="min-w-full text-left border-collapse whitespace-nowrap">
+                  <thead>
+                    <tr className="bg-gray-50 border-b border-gray-100 text-xs uppercase tracking-widest text-gray-500 font-bold">
+                      <th className="px-6 py-4">Cliente</th>
+                      <th className="px-6 py-4">Contato</th>
+                      <th className="px-6 py-4 hidden lg:table-cell">Localidade</th>
+                      <th className="px-6 py-4 text-center">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {clientesFiltrados.map((cliente) => (
+                      <tr key={cliente.id} className="hover:bg-blue-50/30 transition-colors group">
+                        <td className="px-6 py-4">
+                          <p className="font-extrabold text-gray-900 text-base truncate max-w-[260px] group-hover:text-blue-700 transition-colors">
+                            {cliente.nome}
+                          </p>
+                          {formatarCPFExibicao(cliente.cpf) && (
+                            <p className="text-xs text-gray-500 mt-1 font-medium bg-gray-100 px-2 py-0.5 rounded inline-block tabular-nums">
+                              CPF: {formatarCPFExibicao(cliente.cpf)}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-6 py-4">
+                          <p className="text-sm font-medium text-gray-700 truncate">
+                            {formatarTelefoneExibicao(cliente.telefone)}
+                          </p>
+                          {cliente.email && (
+                            <p className="text-xs text-gray-500 mt-0.5 truncate max-w-[220px]">{cliente.email}</p>
+                          )}
+                        </td>
+                        <td className="px-6 py-4 hidden lg:table-cell">
+                          <p className="text-sm font-medium text-gray-700 truncate max-w-[160px]">{cliente.cidade}</p>
+                          <p className="text-xs text-gray-500 mt-0.5 truncate">{cliente.estado}</p>
+                        </td>
+                        <td className="px-6 py-4 text-center">
+                          <div className="flex justify-center items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setClienteHistorico(cliente)}
+                              disabled={processandoAcao}
+                              className="px-3.5 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <BookOpen className="w-3.5 h-3.5" /> Extrato
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEditar(cliente)}
+                              disabled={processandoAcao}
+                              className="px-3.5 py-2 bg-gray-50 text-gray-700 hover:bg-gray-200 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 border border-gray-200 flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => solicitarExclusaoCliente(cliente)}
+                              disabled={processandoAcao}
+                              className="p-2 text-red-400 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+                              title="Excluir"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* MODAL PRINCIPAL: HISTÓRICO E CARNÊ */}
         {clienteHistorico && (
-          <div className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-40 p-3 sm:p-6">
-            <div className="bg-white w-full max-w-5xl rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-fade-in-down border border-gray-100">
-              {/* Modal Header */}
-              <div className="p-4 sm:p-6 lg:p-8 border-b border-gray-100 flex justify-between items-center bg-white z-10 shadow-sm w-full">
+          <div
+            className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-40 p-3 sm:p-6"
+            onClick={() => {
+              if (!processandoAcao) setClienteHistorico(null);
+            }}
+          >
+            <div
+              className="bg-white w-full max-w-5xl rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-fade-in-down border border-gray-100"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-4 sm:p-6 lg:p-7 border-b border-gray-100 flex justify-between items-center bg-white z-10 shadow-sm w-full">
                 <div className="w-full truncate pr-4">
                   <h2 className="text-xl sm:text-2xl lg:text-3xl font-black text-gray-900 tracking-tight truncate">
                     {clienteHistorico.nome}
                   </h2>
-                  <p className="text-gray-500 text-[10px] sm:text-sm font-medium mt-0.5 sm:mt-1 truncate">
+                  <p className="text-gray-500 text-xs sm:text-sm font-medium mt-0.5 truncate">
                     Extrato de Movimentações
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setClienteHistorico(null)}
-                  className="text-gray-400 hover:text-red-600 bg-gray-50 hover:bg-red-50 p-2 sm:p-2.5 rounded-xl transition-all flex-shrink-0 cursor-pointer"
+                  aria-label="Fechar extrato"
+                  className="text-gray-400 hover:text-red-600 bg-gray-50 hover:bg-red-50 p-2 rounded-xl transition-all flex-shrink-0 cursor-pointer"
                 >
-                  <svg className="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
+                  <X className="w-5 h-5 sm:w-6 sm:h-6" />
                 </button>
               </div>
 
-              {/* Modal Body */}
               <div className="p-4 sm:p-6 lg:p-8 overflow-y-auto flex-1 bg-gray-50/50 w-full">
-                {/* Saldo Devedor Card */}
                 <div className="bg-white border border-gray-200 p-5 sm:p-6 lg:p-8 rounded-2xl mb-6 sm:mb-8 flex flex-col md:flex-row justify-between items-center shadow-sm w-full overflow-hidden">
                   <div className="mb-4 md:mb-0 text-center md:text-left w-full truncate">
-                    <p className="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-widest mb-1 sm:mb-2 truncate">
+                    <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1.5 truncate">
                       Saldo Devedor Ativo
                     </p>
                     <p
-                      className={`text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight truncate ${
-                        saldoDevedor > 0 ? 'text-red-600' : 'text-green-600'
+                      className={`text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight truncate tabular-nums ${
+                        saldoDevedor > 0 ? 'text-red-600' : 'text-emerald-600'
                       }`}
                     >
                       {formatarMoeda(saldoDevedor)}
@@ -832,27 +974,39 @@ export default function Clientes() {
                   </div>
                   <button
                     type="button"
-                    onClick={handleQuitarTudo}
+                    onClick={() => {
+                      if (saldoDevedor <= 0) {
+                        mostrarAlerta('Este cliente não tem saldo devedor.', 'aviso');
+                        return;
+                      }
+                      setModalConfirmacao({
+                        tipo: 'quitar-tudo',
+                        titulo: 'Quitar toda a dívida',
+                        mensagem: `Confirma a quitação total de ${formatarMoeda(saldoDevedor)} para ${clienteHistorico.nome}? Todas as parcelas em aberto serão marcadas como pagas hoje.`,
+                        textoConfirmar: 'Quitar tudo',
+                        variante: 'sucesso',
+                      });
+                    }}
                     disabled={processandoAcao || saldoDevedor <= 0}
                     className={`w-full md:w-auto px-6 sm:px-8 py-3 sm:py-4 font-bold text-xs sm:text-sm rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 flex-shrink-0 ${
                       processandoAcao
-                        ? 'bg-green-400 text-white cursor-wait'
+                        ? 'bg-emerald-400 text-white cursor-wait'
                         : saldoDevedor > 0
-                          ? 'bg-green-600 hover:bg-green-700 hover:-translate-y-0.5 text-white cursor-pointer'
+                          ? 'bg-emerald-600 hover:bg-emerald-700 hover:-translate-y-0.5 text-white cursor-pointer'
                           : 'bg-gray-100 text-gray-400 cursor-not-allowed'
                     }`}
                   >
                     {processandoAcao ? (
                       <>
-                        <span className="animate-spin">⏳</span> Processando...
+                        <Loader2 className="w-4 h-4 animate-spin" /> Processando...
                       </>
                     ) : saldoDevedor > 0 ? (
                       <>
-                        <span>💰</span> Quitar Toda a Dívida
+                        <Wallet className="w-4 h-4" /> Quitar Toda a Dívida
                       </>
                     ) : (
                       <>
-                        <span>✅</span> Sem Pendências
+                        <CheckCircle2 className="w-4 h-4" /> Sem Pendências
                       </>
                     )}
                   </button>
@@ -884,7 +1038,6 @@ export default function Clientes() {
                         ? calcularVencimentos(compra.dataPrimeiraParcela, numParcelas)
                         : [];
                       const isExpanded = compraExpandida === compra.id;
-
                       const quitada = vendaEstaQuitada(compra);
 
                       return (
@@ -896,15 +1049,14 @@ export default function Clientes() {
                               : 'border-gray-200 shadow-sm'
                           }`}
                         >
-                          {/* Linha Resumo da Venda */}
                           <div className="p-4 sm:p-5 lg:p-6 flex flex-col md:flex-row justify-between md:items-center gap-4 sm:gap-5 w-full">
                             <div className="flex-1 w-full overflow-hidden">
                               <div className="flex flex-wrap items-center gap-2 mb-1.5 sm:mb-2">
-                                <span className="bg-gray-100 text-gray-600 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-xs font-bold tracking-wide">
+                                <span className="bg-gray-100 text-gray-600 px-2.5 py-1 rounded-md text-xs font-bold tracking-wide">
                                   {compra.data}
                                 </span>
                                 <span
-                                  className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-xs font-bold tracking-wide ${
+                                  className={`px-2.5 py-1 rounded-md text-xs font-bold tracking-wide ${
                                     isCrediario ? 'bg-orange-50 text-orange-700' : 'bg-blue-50 text-blue-700'
                                   }`}
                                 >
@@ -920,59 +1072,75 @@ export default function Clientes() {
                             </div>
 
                             <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center border-t md:border-0 border-gray-100 pt-3 md:pt-0 w-full md:w-auto flex-shrink-0">
-                              <p className="font-black text-gray-900 text-xl sm:text-2xl mb-0 md:mb-1 truncate">
+                              <p className="font-black text-gray-900 text-xl sm:text-2xl mb-0 md:mb-1 truncate tabular-nums">
                                 {formatarMoeda(compra.total)}
                               </p>
 
                               <div className="flex flex-col md:items-end gap-1.5 sm:gap-2">
                                 {!isCrediario ? (
-                                  <span className="text-green-700 bg-green-50 border border-green-200 px-2 sm:px-3 py-0.5 sm:py-1 rounded-md text-[9px] sm:text-xs font-bold uppercase tracking-wider">
+                                  <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md text-[10px] sm:text-xs font-bold uppercase tracking-wider">
                                     Totalmente Pago
                                   </span>
                                 ) : quitada ? (
-                                  <span className="text-green-700 bg-green-50 border border-green-200 px-2 sm:px-3 py-0.5 sm:py-1 rounded-md text-[9px] sm:text-xs font-bold uppercase tracking-wider">
+                                  <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md text-[10px] sm:text-xs font-bold uppercase tracking-wider">
                                     Dívida Quitada
                                   </span>
                                 ) : (
-                                  <span className="text-red-700 bg-red-50 border border-red-200 px-2 sm:px-3 py-0.5 sm:py-1 rounded-md text-[9px] sm:text-xs font-bold uppercase tracking-wider">
+                                  <span className="text-red-700 bg-red-50 border border-red-200 px-2.5 py-1 rounded-md text-[10px] sm:text-xs font-bold uppercase tracking-wider">
                                     Faltam {numParcelas - parcelasPagas} Parc.
                                   </span>
                                 )}
 
-                                <div className="flex items-center gap-2 mt-0.5 sm:mt-1">
+                                <div className="flex items-center gap-3 mt-0.5 sm:mt-1">
                                   {isCrediario && (
                                     <button
                                       type="button"
                                       onClick={() => toggleParcelas(compra.id)}
-                                      className="text-[10px] sm:text-xs font-bold text-blue-600 hover:text-blue-800 transition-colors flex items-center gap-1 bg-transparent p-0 cursor-pointer"
+                                      className="text-xs font-bold text-blue-600 hover:text-blue-800 transition-colors flex items-center gap-1 cursor-pointer"
                                     >
-                                      {isExpanded ? 'Ocultar Detalhes ⬆' : 'Ver Carnê ⬇'}
+                                      {isExpanded ? (
+                                        <>
+                                          Ocultar <ChevronUp className="w-3.5 h-3.5" />
+                                        </>
+                                      ) : (
+                                        <>
+                                          Ver Carnê <ChevronDown className="w-3.5 h-3.5" />
+                                        </>
+                                      )}
                                     </button>
                                   )}
                                   <button
                                     type="button"
-                                    onClick={() => handleDeletarVenda(compra.id)}
+                                    onClick={() =>
+                                      setModalConfirmacao({
+                                        tipo: 'excluir-venda',
+                                        titulo: 'Excluir venda do extrato',
+                                        mensagem:
+                                          'Excluir esta venda apagará o registro financeiro deste extrato permanentemente. Deseja continuar?',
+                                        textoConfirmar: 'Excluir venda',
+                                        variante: 'perigo',
+                                        payload: compra,
+                                      })
+                                    }
                                     disabled={processandoAcao}
-                                    className="text-[10px] sm:text-xs font-bold text-gray-400 hover:text-red-600 transition-colors flex items-center gap-1 bg-transparent p-0 cursor-pointer"
+                                    className="text-xs font-bold text-gray-400 hover:text-red-600 transition-colors flex items-center gap-1 cursor-pointer"
                                   >
-                                    🗑️ Excluir
+                                    <Trash2 className="w-3.5 h-3.5" /> Excluir
                                   </button>
                                 </div>
                               </div>
                             </div>
                           </div>
 
-                          {/* Detalhes do Carnê Expandido */}
                           {isCrediario && isExpanded && (
                             <div className="p-4 sm:p-5 lg:p-6 bg-gray-50 border-t border-gray-100 animate-fade-in-down w-full">
-                              {/* CABEÇALHO DO CARNÊ */}
-                              <div className="mb-4 sm:mb-6 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 w-full bg-white p-3 rounded-xl border border-gray-200 shadow-sm">
+                              <div className="mb-4 sm:mb-6 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 w-full bg-white p-3.5 rounded-xl border border-gray-200 shadow-sm">
                                 <div className="flex flex-col sm:flex-row flex-wrap gap-3 w-full lg:w-auto items-start sm:items-center">
                                   {limparNumero(compra.valorEntrada) > 0 && (
-                                    <div className="flex items-center">
-                                      <span className="text-green-600 mr-2 text-base">💵</span>
-                                      <span className="text-gray-600 text-xs font-medium mr-2">Entrada recebida:</span>
-                                      <span className="font-black text-gray-900 text-xs">
+                                    <div className="flex items-center gap-1.5">
+                                      <Banknote className="w-4 h-4 text-emerald-600" />
+                                      <span className="text-gray-600 text-xs font-medium">Entrada:</span>
+                                      <span className="font-black text-gray-900 text-xs tabular-nums">
                                         {formatarMoeda(compra.valorEntrada)}
                                       </span>
                                     </div>
@@ -984,7 +1152,7 @@ export default function Clientes() {
                                       placeholder="Sua Chave PIX (Opcional)"
                                       value={chavePix}
                                       onChange={(e) => handleSalvarChavePix(e.target.value)}
-                                      className="w-full sm:w-56 px-3 py-1.5 bg-gray-50 border border-gray-300 rounded-md text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                                      className="w-full sm:w-56 px-3 py-1.5 bg-gray-50 border border-gray-300 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none transition-all"
                                       title="Insira sua chave para gerar o QR Code no carnê"
                                     />
                                     <input
@@ -992,7 +1160,7 @@ export default function Clientes() {
                                       placeholder="Cidade da Loja (PIX)"
                                       value={cidadePix}
                                       onChange={(e) => handleSalvarCidadePix(e.target.value)}
-                                      className="w-full sm:w-44 px-3 py-1.5 bg-gray-50 border border-gray-300 rounded-md text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                                      className="w-full sm:w-44 px-3 py-1.5 bg-gray-50 border border-gray-300 rounded-lg text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none transition-all"
                                       title="Cidade exibida no QR Code PIX"
                                     />
                                   </div>
@@ -1003,7 +1171,7 @@ export default function Clientes() {
                                   onClick={() => handleImprimirCarne(compra)}
                                   className="w-full lg:w-auto px-4 py-2 bg-gray-800 hover:bg-black text-white text-xs sm:text-sm font-bold rounded-lg flex items-center justify-center gap-2 shadow-sm transition-colors flex-shrink-0 cursor-pointer"
                                 >
-                                  🖨️ Imprimir Carnê
+                                  <Printer className="w-4 h-4" /> Imprimir Carnê
                                 </button>
                               </div>
 
@@ -1018,15 +1186,15 @@ export default function Clientes() {
                                       key={index}
                                       className={`bg-white p-4 sm:p-5 rounded-xl border shadow-sm transition-all duration-200 relative overflow-hidden w-full ${
                                         isPaga
-                                          ? 'border-green-200 bg-green-50/50'
+                                          ? 'border-emerald-200 bg-emerald-50/40'
                                           : isProxima
-                                            ? 'border-blue-300 ring-2 ring-blue-50 transform hover:-translate-y-1'
+                                            ? 'border-blue-300 ring-2 ring-blue-50 transform hover:-translate-y-0.5'
                                             : 'border-gray-200 opacity-60'
                                       }`}
                                     >
                                       <div
                                         className={`absolute top-0 left-0 w-full h-1 ${
-                                          isPaga ? 'bg-green-400' : isProxima ? 'bg-blue-400' : 'bg-gray-200'
+                                          isPaga ? 'bg-emerald-400' : isProxima ? 'bg-blue-500' : 'bg-gray-200'
                                         }`}
                                       ></div>
 
@@ -1039,22 +1207,31 @@ export default function Clientes() {
                                         </span>
                                       </div>
 
-                                      <div className="flex justify-between items-end w-full">
-                                        <span className="font-black text-gray-900 text-lg sm:text-xl truncate">
+                                      <div className="flex justify-between items-end w-full gap-2">
+                                        <span className="font-black text-gray-900 text-lg sm:text-xl truncate tabular-nums">
                                           {formatarMoeda(valorParcela)}
                                         </span>
 
                                         {isPaga ? (
                                           <div className="flex flex-col items-end flex-shrink-0">
-                                            <span className="text-[10px] sm:text-xs font-bold text-green-700 bg-green-100 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-md mb-1 sm:mb-1.5 flex items-center gap-1">
-                                              <span>✅</span>{' '}
+                                            <span className="text-[10px] sm:text-xs font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 sm:py-1 rounded-md mb-1 flex items-center gap-1">
+                                              <CheckCircle2 className="w-3 h-3" />
                                               {statusDestaParcela === 'SIM' ? 'Paga' : statusDestaParcela}
                                             </span>
                                             <button
                                               type="button"
-                                              onClick={() => handleEstornarParcela(compra, index)}
+                                              onClick={() =>
+                                                setModalConfirmacao({
+                                                  tipo: 'estornar-parcela',
+                                                  titulo: 'Estornar parcela',
+                                                  mensagem: `Confirma o estorno da Parcela ${index + 1}? O saldo devedor do cliente voltará a aumentar.`,
+                                                  textoConfirmar: 'Estornar',
+                                                  variante: 'aviso',
+                                                  payload: { compra, indice: index },
+                                                })
+                                              }
                                               disabled={processandoAcao}
-                                              className="text-[9px] sm:text-[11px] text-gray-400 hover:text-red-600 font-bold transition-colors cursor-pointer"
+                                              className="text-[10px] sm:text-[11px] text-gray-400 hover:text-red-600 font-bold transition-colors cursor-pointer"
                                             >
                                               Desfazer
                                             </button>
@@ -1064,12 +1241,12 @@ export default function Clientes() {
                                             type="button"
                                             onClick={() => handleAbrirModalPagamento(compra, index, valorParcela)}
                                             disabled={processandoAcao}
-                                            className="text-[10px] sm:text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-lg shadow-sm transition-colors w-full sm:w-auto ml-3 sm:ml-0 flex-shrink-0 cursor-pointer"
+                                            className="text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 px-3.5 py-2 rounded-lg shadow-sm transition-colors flex-shrink-0 cursor-pointer"
                                           >
                                             Pagar Agora
                                           </button>
                                         ) : (
-                                          <span className="text-[10px] sm:text-xs font-bold text-gray-400 flex-shrink-0">
+                                          <span className="text-xs font-bold text-gray-400 flex-shrink-0">
                                             Aguardando
                                           </span>
                                         )}
@@ -1092,8 +1269,16 @@ export default function Clientes() {
 
         {/* SUB-MODAL: DATA DE RECEBIMENTO */}
         {parcelaEmPagamento && (
-          <div className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-2xl shadow-2xl p-6 sm:p-8 w-full max-w-sm animate-fade-in-down border border-gray-100 relative overflow-hidden">
+          <div
+            className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+            onClick={() => {
+              if (!processandoAcao) setParcelaEmPagamento(null);
+            }}
+          >
+            <div
+              className="bg-white rounded-2xl shadow-2xl p-6 sm:p-8 w-full max-w-sm animate-fade-in-down border border-gray-100 relative overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="absolute top-0 left-0 w-full h-1.5 bg-blue-500"></div>
 
               <h3 className="text-lg sm:text-xl font-extrabold text-gray-900 mb-1">Registrar Recebimento</h3>
@@ -1103,7 +1288,7 @@ export default function Clientes() {
 
               <div className="bg-gray-50 p-3 sm:p-4 rounded-xl border border-gray-100 mb-5 sm:mb-6 flex justify-between items-center w-full">
                 <span className="text-xs sm:text-sm font-bold text-gray-600">Valor Cobrado:</span>
-                <span className="font-black text-green-600 text-xl sm:text-2xl truncate">
+                <span className="font-black text-emerald-600 text-xl sm:text-2xl truncate tabular-nums">
                   {formatarMoeda(parcelaEmPagamento.valor)}
                 </span>
               </div>
@@ -1127,7 +1312,7 @@ export default function Clientes() {
                     type="button"
                     onClick={() => setParcelaEmPagamento(null)}
                     disabled={processandoAcao}
-                    className="w-full sm:w-auto px-5 py-2.5 text-gray-500 font-bold text-sm hover:bg-gray-100 rounded-xl transition-colors"
+                    className="w-full sm:w-auto px-5 py-2.5 text-gray-500 font-bold text-sm hover:bg-gray-100 rounded-xl transition-colors cursor-pointer"
                   >
                     Cancelar
                   </button>
@@ -1138,7 +1323,7 @@ export default function Clientes() {
                   >
                     {processandoAcao ? (
                       <>
-                        <span className="animate-spin">⏳</span> Salvando...
+                        <Loader2 className="w-4 h-4 animate-spin" /> Salvando...
                       </>
                     ) : (
                       'Confirmar'
@@ -1174,7 +1359,9 @@ export default function Clientes() {
                     className="flex w-full border border-black rounded-lg break-inside-avoid relative"
                     style={{ height: '70mm' }}
                   >
-                    <div className="absolute -top-3 left-1/3 bg-white px-1 text-sm text-gray-600">✂️</div>
+                    <div className="absolute -top-2.5 left-1/3 bg-white px-1 text-gray-600">
+                      <Scissors className="w-3.5 h-3.5" />
+                    </div>
 
                     {/* CANHOTO DA LOJA */}
                     <div className="w-[33%] border-r border-dashed border-gray-400 p-3 flex flex-col justify-between">
@@ -1211,7 +1398,9 @@ export default function Clientes() {
                           <p className="text-[8px] text-gray-500 uppercase mt-0.5">Via do Cliente</p>
                         </div>
                         <div className="text-right">
-                          <div className="font-black text-lg leading-none">{formatarMoeda(valorParcela)}</div>
+                          <div className="font-black text-lg leading-none tabular-nums">
+                            {formatarMoeda(valorParcela)}
+                          </div>
                           <div className="text-[10px] mt-1">
                             Vencimento: <span className="font-bold">{vencimento}</span>
                           </div>

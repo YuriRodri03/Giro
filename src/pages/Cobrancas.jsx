@@ -1,5 +1,15 @@
 import { useState, useContext, useMemo } from 'react';
+import {
+  Search,
+  CheckCircle2,
+  AlertCircle,
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  MessageCircle,
+} from 'lucide-react';
 import { AppContext } from '../utils/AppContext';
+import { SkeletonLista } from '../components/SkeletonLoader';
 import {
   limparNumero,
   formatarMoeda,
@@ -9,7 +19,7 @@ import {
 import { parseStatusParcelas, calcularVencimentos, vendaEstaQuitada } from '../utils/financeiro';
 
 export default function Cobrancas() {
-  const { vendas, clientes, nomeLoja } = useContext(AppContext);
+  const { vendas, clientes, nomeLoja, carregandoDados } = useContext(AppContext);
   const [termoBusca, setTermoBusca] = useState('');
   const [clienteExpandido, setClienteExpandido] = useState(null);
 
@@ -113,46 +123,53 @@ export default function Cobrancas() {
   };
 
   const toggleCliente = (id) => setClienteExpandido(clienteExpandido === id ? null : id);
+  const mostrarSkeleton = carregandoDados && vendas.length === 0;
 
   return (
-    <div className="font-sans relative max-w-7xl mx-auto space-y-6 p-4 sm:p-6">
+    <div className="font-sans relative max-w-7xl mx-auto space-y-6 sm:space-y-8 p-4 sm:p-6 lg:p-8 w-full">
       {/* HEADER */}
-      <div className="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-gray-100 flex flex-col md:flex-row justify-between md:items-center gap-4">
+      <div className="bg-white p-5 sm:p-8 rounded-2xl shadow-sm border border-gray-100 flex flex-col md:flex-row justify-between md:items-center gap-4">
         <div>
-          <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">Central de Cobranças</h2>
-          <p className="text-base text-gray-500 mt-1">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">Central de Cobranças</h2>
+          <p className="text-sm sm:text-base text-gray-500 mt-1">
             Acompanhe vencimentos críticos e cobre devedores via WhatsApp
           </p>
         </div>
       </div>
 
       {/* CARDS FINANCEIROS */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-white p-6 sm:p-8 rounded-2xl border border-red-200 shadow-md ring-1 ring-red-50 relative overflow-hidden">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
+        <div className="bg-white p-5 sm:p-7 rounded-2xl border border-red-200 shadow-sm ring-1 ring-red-50 relative overflow-hidden">
           <div className="absolute top-0 right-0 w-24 h-24 bg-red-50 rounded-bl-full opacity-50 -z-0"></div>
           <div className="relative z-10">
             <p className="text-xs font-bold text-red-600 uppercase tracking-widest mb-1 flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span> Em Atraso
             </p>
-            <p className="text-3xl font-black text-red-700 mt-2">{formatarMoeda(totalAtrasado)}</p>
+            <p className="text-2xl sm:text-3xl font-black text-red-700 mt-2 tabular-nums">
+              {formatarMoeda(totalAtrasado)}
+            </p>
             <p className="text-xs text-red-500 font-bold mt-2">Urgente: Fazer cobranças</p>
           </div>
         </div>
 
-        <div className="bg-white p-6 sm:p-8 rounded-2xl border border-yellow-200 shadow-md relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-24 h-24 bg-yellow-50 rounded-bl-full opacity-50 -z-0"></div>
+        <div className="bg-white p-5 sm:p-7 rounded-2xl border border-amber-200 shadow-sm relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-24 h-24 bg-amber-50 rounded-bl-full opacity-50 -z-0"></div>
           <div className="relative z-10">
-            <p className="text-xs font-bold text-yellow-600 uppercase tracking-widest mb-1">Vencem Hoje</p>
-            <p className="text-3xl font-black text-yellow-700 mt-2">{formatarMoeda(totalHoje)}</p>
-            <p className="text-xs text-yellow-600 font-bold mt-2">Enviar lembretes hoje</p>
+            <p className="text-xs font-bold text-amber-600 uppercase tracking-widest mb-1">Vencem Hoje</p>
+            <p className="text-2xl sm:text-3xl font-black text-amber-700 mt-2 tabular-nums">
+              {formatarMoeda(totalHoje)}
+            </p>
+            <p className="text-xs text-amber-600 font-bold mt-2">Enviar lembretes hoje</p>
           </div>
         </div>
 
-        <div className="bg-white p-6 sm:p-8 rounded-2xl border border-blue-200 shadow-md relative overflow-hidden">
+        <div className="bg-white p-5 sm:p-7 rounded-2xl border border-blue-200 shadow-sm relative overflow-hidden">
           <div className="absolute top-0 right-0 w-24 h-24 bg-blue-50 rounded-bl-full opacity-50 -z-0"></div>
           <div className="relative z-10">
             <p className="text-xs font-bold text-blue-600 uppercase tracking-widest mb-1">Total a Receber</p>
-            <p className="text-3xl font-black text-blue-700 mt-2">{formatarMoeda(totalGeralAReceber)}</p>
+            <p className="text-2xl sm:text-3xl font-black text-blue-700 mt-2 tabular-nums">
+              {formatarMoeda(totalGeralAReceber)}
+            </p>
             <p className="text-xs text-blue-500 font-bold mt-2">
               Atrasados + Hoje + <span className="underline">Futuro</span>
             </p>
@@ -161,24 +178,30 @@ export default function Cobrancas() {
       </div>
 
       {/* BARRA DE PESQUISA */}
-      <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center">
-        <span className="text-gray-400 text-xl ml-2 mr-3">🔍</span>
+      <div className="bg-white px-4 py-3 rounded-xl border border-gray-200 shadow-sm flex items-center gap-3">
+        <Search className="w-4 h-4 text-gray-400 flex-shrink-0" />
         <input
           type="text"
           placeholder="Buscar devedor por nome..."
           value={termoBusca}
           onChange={(e) => setTermoBusca(e.target.value)}
-          className="w-full bg-transparent border-none focus:outline-none text-gray-800 font-medium placeholder-gray-400"
+          className="w-full bg-transparent border-none focus:outline-none text-gray-800 font-medium placeholder-gray-400 text-sm"
         />
       </div>
 
       {/* LISTA DE DEVEDORES */}
       <div className="space-y-4">
-        {listaDevedores.length === 0 ? (
-          <div className="text-center py-16 bg-white rounded-2xl border border-dashed border-gray-200">
-            <span className="text-5xl mb-4 block">🏆</span>
-            <p className="text-gray-800 font-bold text-xl">Carteira Limpa!</p>
-            <p className="text-gray-500 mt-2">Nenhum cliente está com parcelas em atraso ou vencendo hoje.</p>
+        {mostrarSkeleton ? (
+          <SkeletonLista linhas={4} />
+        ) : listaDevedores.length === 0 ? (
+          <div className="text-center py-14 bg-white rounded-2xl border border-dashed border-gray-200">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
+            <p className="text-gray-800 font-extrabold text-xl">Carteira Limpa!</p>
+            <p className="text-gray-500 text-sm mt-1">
+              Nenhum cliente está com parcelas em atraso ou vencendo hoje.
+            </p>
           </div>
         ) : (
           listaDevedores.map(({ cliente, totalDevidoCritico, parcelasCriticas }) => {
@@ -192,51 +215,55 @@ export default function Cobrancas() {
                   atrasadas > 0 ? 'border-red-200' : 'border-gray-200'
                 }`}
               >
-                {/* CABEÇALHO DO CLIENTE */}
-                <div
+                <button
+                  type="button"
                   onClick={() => toggleCliente(cliente.id)}
-                  className={`p-5 flex flex-col sm:flex-row justify-between sm:items-center cursor-pointer hover:bg-gray-50 transition-colors ${
+                  className={`w-full text-left p-5 flex flex-col sm:flex-row justify-between sm:items-center cursor-pointer hover:bg-gray-50 transition-colors ${
                     isExpanded ? 'bg-gray-50' : ''
                   }`}
                 >
                   <div className="flex items-center gap-4 mb-3 sm:mb-0">
                     <div
-                      className={`w-12 h-12 rounded-full flex items-center justify-center text-xl font-bold ${
-                        atrasadas > 0 ? 'bg-red-100 text-red-600' : 'bg-yellow-100 text-yellow-600'
+                      className={`w-11 h-11 rounded-full flex items-center justify-center text-lg font-extrabold flex-shrink-0 ${
+                        atrasadas > 0 ? 'bg-red-100 text-red-600' : 'bg-amber-100 text-amber-600'
                       }`}
                     >
                       {String(cliente.nome || '?').charAt(0).toUpperCase()}
                     </div>
-                    <div>
-                      <h3 className="text-lg font-extrabold text-gray-900">{cliente.nome}</h3>
-                      <p className="text-sm font-medium text-gray-500">
+                    <div className="min-w-0">
+                      <h3 className="text-base sm:text-lg font-extrabold text-gray-900 truncate">{cliente.nome}</h3>
+                      <p className="text-xs sm:text-sm font-medium text-gray-500">
                         {formatarTelefoneExibicao(cliente.telefone) || 'Sem telefone'}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-6 sm:w-auto w-full">
+                  <div className="flex items-center justify-between sm:justify-end gap-5 sm:w-auto w-full">
                     <div className="text-left sm:text-right">
-                      <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-0.5">Cobrar Agora</p>
-                      <p className={`text-2xl font-black ${atrasadas > 0 ? 'text-red-600' : 'text-yellow-600'}`}>
+                      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-0.5">
+                        Cobrar Agora
+                      </p>
+                      <p
+                        className={`text-xl sm:text-2xl font-black tabular-nums ${
+                          atrasadas > 0 ? 'text-red-600' : 'text-amber-600'
+                        }`}
+                      >
                         {formatarMoeda(totalDevidoCritico)}
                       </p>
                     </div>
-                    <div className="text-gray-400 font-bold text-xl transform transition-transform">
-                      {isExpanded ? '▲' : '▼'}
+                    <div className="text-gray-400">
+                      {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
                     </div>
                   </div>
-                </div>
+                </button>
 
-                {/* LISTA DE PARCELAS DO CLIENTE */}
                 {isExpanded && (
-                  <div className="bg-gray-50 border-t border-gray-100 p-5 animate-fade-in-down">
+                  <div className="bg-gray-50 border-t border-gray-100 p-4 sm:p-5 animate-fade-in-down">
                     <div className="space-y-3">
                       {parcelasCriticas.map((parcela, idx) => {
                         const isAtrasada = parcela.statusTempo === 'ATRASADO';
-                        const corBorda = isAtrasada ? 'border-red-300 ring-1 ring-red-100' : 'border-yellow-300';
-                        const corFundo = isAtrasada ? 'bg-red-50/50' : 'bg-yellow-50/50';
-                        const icone = isAtrasada ? '🚨' : '⚠️';
+                        const corBorda = isAtrasada ? 'border-red-200 ring-1 ring-red-100' : 'border-amber-200';
+                        const corFundo = isAtrasada ? 'bg-red-50/50' : 'bg-amber-50/50';
                         const labelStatus = isAtrasada ? 'Atrasada' : 'Vence Hoje';
                         const linkWhatsApp = gerarLinkWhatsApp(cliente.telefone, parcela);
 
@@ -247,13 +274,17 @@ export default function Cobrancas() {
                           >
                             <div>
                               <div className="flex items-center gap-2 mb-1.5">
-                                <span className="text-sm">{icone}</span>
+                                {isAtrasada ? (
+                                  <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
+                                ) : (
+                                  <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                                )}
                                 <span className="text-sm font-extrabold text-gray-800">
                                   Parcela {parcela.numParcela}/{parcela.totalParcelas}
                                 </span>
                                 <span
                                   className={`text-xs font-bold px-2 py-0.5 rounded-md ${
-                                    isAtrasada ? 'bg-red-200 text-red-800' : 'bg-yellow-200 text-yellow-800'
+                                    isAtrasada ? 'bg-red-200 text-red-800' : 'bg-amber-200 text-amber-800'
                                   }`}
                                 >
                                   {labelStatus}
@@ -264,12 +295,14 @@ export default function Cobrancas() {
                               </p>
                             </div>
 
-                            <div className="flex items-center justify-between md:justify-end gap-6 w-full md:w-auto">
+                            <div className="flex items-center justify-between md:justify-end gap-5 w-full md:w-auto">
                               <div className="text-left md:text-right">
                                 <p className="text-xs font-bold text-gray-500 mb-0.5">
                                   Vencimento: {parcela.dataVenc}
                                 </p>
-                                <p className="text-lg font-black text-gray-900">{formatarMoeda(parcela.valor)}</p>
+                                <p className="text-lg font-black text-gray-900 tabular-nums">
+                                  {formatarMoeda(parcela.valor)}
+                                </p>
                               </div>
 
                               {linkWhatsApp ? (
@@ -277,8 +310,9 @@ export default function Cobrancas() {
                                   href={linkWhatsApp}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="px-4 py-2.5 bg-green-500 hover:bg-green-600 text-white text-sm font-bold rounded-xl shadow-md transition-all hover:-translate-y-0.5 flex items-center gap-2"
+                                  className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-xl shadow-sm transition-all hover:-translate-y-0.5 flex items-center gap-2 whitespace-nowrap"
                                 >
+                                  <MessageCircle className="w-4 h-4" />
                                   Cobrar <span className="hidden sm:inline">via WhatsApp</span>
                                 </a>
                               ) : (

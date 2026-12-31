@@ -1,8 +1,11 @@
 // src/pages/Estoque.jsx
 import { useState, useContext, useCallback, useMemo } from 'react';
+import { Package, Plus, X, Search, AlertTriangle, Pencil, Trash2, Loader2 } from 'lucide-react';
 import { AppContext } from '../utils/AppContext';
 import { adicionarLinha, editarLinha, deletarLinha } from '../services/googleSheets';
 import AlertaFlutuante from '../components/AlertaFlutuante';
+import ModalConfirmacao from '../components/ModalConfirmacao';
+import { SkeletonLista } from '../components/SkeletonLoader';
 import {
   limparNumero,
   aplicarMascaraMoeda,
@@ -14,7 +17,7 @@ import {
 } from '../utils/formatters';
 
 export default function Estoque() {
-  const { produtos, setProdutos, tokenGoogle, idPlanilha, nomeLoja } = useContext(AppContext);
+  const { produtos, setProdutos, tokenGoogle, idPlanilha, nomeLoja, carregandoDados } = useContext(AppContext);
 
   const estadoInicial = { nome: '', quantidade: '', precoStr: '' };
   const [novoProduto, setNovoProduto] = useState(estadoInicial);
@@ -23,6 +26,7 @@ export default function Estoque() {
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [processandoAcao, setProcessandoAcao] = useState(false);
+  const [produtoParaExcluir, setProdutoParaExcluir] = useState(null);
   const [termoBusca, setTermoBusca] = useState('');
   const [apenasCriticos, setApenasCriticos] = useState(false);
 
@@ -144,27 +148,23 @@ export default function Estoque() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDeletar = async (id) => {
-    if (window.confirm('Atenção: Excluir este produto apagará seu registro do Estoque. Continuar?')) {
-      setProcessandoAcao(true);
-      const sucesso = await deletarLinha(tokenGoogle, idPlanilha, 'Estoque', id);
+  const confirmarExclusao = async () => {
+    if (!produtoParaExcluir) return;
+    setProcessandoAcao(true);
+    const sucesso = await deletarLinha(tokenGoogle, idPlanilha, 'Estoque', produtoParaExcluir.id);
 
-      if (sucesso && !sucesso.error) {
-        setProdutos((prev) => prev.filter((p) => String(p.id) !== String(id)));
-        mostrarAlerta('Produto removido do estoque.');
-      } else {
-        mostrarAlerta('Erro ao remover no Google Drive.', 'erro');
-      }
-      setProcessandoAcao(false);
+    if (sucesso && !sucesso.error) {
+      setProdutos((prev) => prev.filter((p) => String(p.id) !== String(produtoParaExcluir.id)));
+      mostrarAlerta('Produto removido do estoque.');
+    } else {
+      mostrarAlerta('Erro ao remover no Google Drive.', 'erro');
     }
+    setProcessandoAcao(false);
+    setProdutoParaExcluir(null);
   };
 
   const totalImobilizado = useMemo(
-    () =>
-      produtos.reduce(
-        (acc, p) => acc + limparNumero(p.quantidade) * limparNumero(p.preco),
-        0
-      ),
+    () => produtos.reduce((acc, p) => acc + limparNumero(p.quantidade) * limparNumero(p.preco), 0),
     [produtos]
   );
 
@@ -178,12 +178,24 @@ export default function Estoque() {
   }, [produtos, termoBusca, apenasCriticos]);
 
   const totalItens = produtos.length;
+  const mostrarSkeleton = carregandoDados && produtos.length === 0;
 
   return (
-    <div className="font-sans relative max-w-7xl mx-auto space-y-6 sm:space-y-8 p-4 sm:p-6 lg:p-8 w-full overflow-hidden">
+    <div className="font-sans relative max-w-7xl mx-auto space-y-6 sm:space-y-8 p-4 sm:p-6 lg:p-8 w-full">
       {alerta.visivel && (
         <AlertaFlutuante mensagem={alerta.mensagem} tipo={alerta.tipo} onClose={fecharAlerta} />
       )}
+
+      <ModalConfirmacao
+        aberto={Boolean(produtoParaExcluir)}
+        titulo="Excluir produto"
+        mensagem={`Tem certeza que deseja excluir "${produtoParaExcluir?.nome || ''}"? Essa ação remove o item permanentemente do estoque.`}
+        textoConfirmar="Excluir produto"
+        variante="perigo"
+        carregando={processandoAcao}
+        onConfirmar={confirmarExclusao}
+        onCancelar={() => setProdutoParaExcluir(null)}
+      />
 
       {/* HEADER PAGE */}
       <div className="bg-white p-5 sm:p-8 rounded-2xl shadow-sm border border-gray-100 flex flex-col xl:flex-row justify-between xl:items-center gap-5 sm:gap-6 w-full">
@@ -193,13 +205,15 @@ export default function Estoque() {
         </div>
 
         <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-4 w-full xl:w-auto">
-          <div className="bg-blue-50 px-4 sm:px-5 py-3 rounded-xl border border-blue-200 shadow-sm flex items-center w-full sm:w-auto">
-            <span className="text-2xl sm:text-3xl mr-3 sm:mr-4">📦</span>
+          <div className="bg-blue-50 px-4 sm:px-5 py-3 rounded-xl border border-blue-200 shadow-sm flex items-center gap-3.5 w-full sm:w-auto">
+            <div className="w-11 h-11 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center flex-shrink-0">
+              <Package className="w-5 h-5" />
+            </div>
             <div>
               <p className="text-[10px] sm:text-xs text-blue-800 font-bold uppercase tracking-widest">
                 Valor Imobilizado
               </p>
-              <p className="text-xl sm:text-2xl font-black text-blue-700 truncate max-w-[160px] sm:max-w-none">
+              <p className="text-xl sm:text-2xl font-black text-blue-700 truncate max-w-[180px] sm:max-w-none tabular-nums">
                 {formatarMoeda(totalImobilizado)}
               </p>
               <p className="text-[10px] sm:text-xs text-blue-600 font-semibold">{totalItens} produtos únicos</p>
@@ -213,7 +227,7 @@ export default function Estoque() {
               setNovoProduto(estadoInicial);
               setMostrarFormulario(!mostrarFormulario);
             }}
-            className={`w-full sm:w-auto px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl font-bold shadow-sm transition-all duration-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
+            className={`w-full sm:w-auto px-6 sm:px-7 py-3.5 sm:py-4 rounded-xl font-bold shadow-sm transition-all duration-200 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
               mostrarFormulario
                 ? 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 : 'bg-blue-600 hover:bg-blue-700 text-white'
@@ -221,11 +235,11 @@ export default function Estoque() {
           >
             {mostrarFormulario ? (
               <>
-                <span>✕</span> Fechar
+                <X className="w-4 h-4" /> Fechar
               </>
             ) : (
               <>
-                <span>➕</span> Novo Produto
+                <Plus className="w-4 h-4" /> Novo Produto
               </>
             )}
           </button>
@@ -236,10 +250,18 @@ export default function Estoque() {
       {mostrarFormulario && (
         <form
           onSubmit={handleSubmit}
-          className="bg-white p-5 sm:p-8 rounded-2xl border border-blue-100 shadow-lg shadow-blue-50 animate-fade-in-down w-full overflow-hidden"
+          className="bg-white p-5 sm:p-8 rounded-2xl border border-blue-100 shadow-lg shadow-blue-50 animate-fade-in-down w-full"
         >
-          <h3 className="text-lg sm:text-xl font-bold text-gray-800 mb-5 sm:mb-6 pb-3 border-b border-gray-100">
-            {editandoId ? '✏️ Editando Produto' : '📦 Adicionar Novo Produto'}
+          <h3 className="text-lg sm:text-xl font-bold text-gray-800 mb-5 sm:mb-6 pb-3 border-b border-gray-100 flex items-center gap-2.5">
+            {editandoId ? (
+              <>
+                <Pencil className="w-5 h-5 text-blue-600" /> Editando Produto
+              </>
+            ) : (
+              <>
+                <Package className="w-5 h-5 text-blue-600" /> Adicionar Novo Produto
+              </>
+            )}
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 w-full">
@@ -304,7 +326,7 @@ export default function Estoque() {
             >
               {salvando ? (
                 <>
-                  <span className="animate-spin">⏳</span> Processando...
+                  <Loader2 className="w-4 h-4 animate-spin" /> Processando...
                 </>
               ) : editandoId ? (
                 'Atualizar Produto'
@@ -318,8 +340,8 @@ export default function Estoque() {
 
       {/* BUSCA E FILTRO */}
       <div className="flex flex-col sm:flex-row gap-3 w-full">
-        <div className="flex-1 bg-white px-4 py-3 rounded-xl border border-gray-200 shadow-sm flex items-center">
-          <span className="text-gray-400 text-lg mr-3">🔍</span>
+        <div className="flex-1 bg-white px-4 py-3 rounded-xl border border-gray-200 shadow-sm flex items-center gap-3">
+          <Search className="w-4 h-4 text-gray-400 flex-shrink-0" />
           <input
             type="text"
             placeholder="Buscar produto pelo nome..."
@@ -331,103 +353,170 @@ export default function Estoque() {
         <button
           type="button"
           onClick={() => setApenasCriticos((prev) => !prev)}
-          className={`px-5 py-3 rounded-xl font-bold text-sm border transition-all whitespace-nowrap cursor-pointer ${
+          className={`px-5 py-3 rounded-xl font-bold text-sm border transition-all whitespace-nowrap flex items-center justify-center gap-2 cursor-pointer ${
             apenasCriticos
               ? 'bg-orange-50 text-orange-700 border-orange-300 shadow-sm'
               : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
           }`}
         >
-          {apenasCriticos ? '⚠️ Mostrando Estoque Baixo (≤ 5)' : '⚠️ Filtrar Estoque Baixo'}
+          <AlertTriangle className="w-4 h-4" />
+          {apenasCriticos ? 'Mostrando Estoque Baixo (≤ 5)' : 'Filtrar Estoque Baixo'}
         </button>
       </div>
 
-      {/* TABELA DE ESTOQUE */}
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden w-full">
-        <div className="overflow-x-auto hide-scrollbar w-full">
-          <table className="min-w-full text-left border-collapse whitespace-nowrap">
-            <thead>
-              <tr className="bg-gray-50 border-b border-gray-100 text-[10px] sm:text-xs uppercase tracking-widest text-gray-500 font-bold">
-                <th className="px-4 sm:px-6 py-4 sm:py-5">Produto</th>
-                <th className="px-4 sm:px-6 py-4 sm:py-5 text-center w-24 sm:w-32">Estoque</th>
-                <th className="px-4 sm:px-6 py-4 sm:py-5 text-right w-24 sm:w-40">Preço</th>
-                <th className="px-4 sm:px-6 py-4 sm:py-5 text-right w-24 sm:w-40">Total</th>
-                <th className="px-4 sm:px-6 py-4 sm:py-5 text-center w-24 sm:w-48">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {produtosFiltrados.length === 0 ? (
-                <tr>
-                  <td colSpan="5" className="p-8 sm:p-12 text-center">
-                    <p className="text-gray-400 text-sm sm:text-base font-medium">
-                      {produtos.length === 0
-                        ? 'Seu estoque está vazio.'
-                        : 'Nenhum produto encontrado para o filtro aplicado.'}
-                    </p>
-                  </td>
-                </tr>
-              ) : (
-                produtosFiltrados.map((produto) => {
-                  const qtdSegura = limparNumero(produto.quantidade);
-                  const precoSeguro = limparNumero(produto.preco);
-                  const totalProduto = qtdSegura * precoSeguro;
-
-                  return (
-                    <tr key={produto.id} className="hover:bg-blue-50/40 transition-colors group">
-                      <td className="px-4 sm:px-6 py-3 sm:py-4">
-                        <span className="font-extrabold text-gray-900 text-sm sm:text-base truncate max-w-[140px] sm:max-w-none block">
-                          {produto.nome}
-                        </span>
-                        <span className="text-[10px] sm:text-xs font-medium text-gray-400 mt-0.5 sm:mt-1 block">
-                          Add em {produto.dataCadastro}
-                        </span>
-                      </td>
-                      <td className="px-4 sm:px-6 py-3 sm:py-4 text-center">
-                        <span
-                          className={`px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg font-black text-[10px] sm:text-sm ${
-                            qtdSegura <= 5
-                              ? 'bg-red-100 text-red-700 ring-1 ring-red-200'
-                              : 'bg-gray-100 text-gray-700'
-                          }`}
-                        >
-                          {qtdSegura} un
-                        </span>
-                      </td>
-                      <td className="px-4 sm:px-6 py-3 sm:py-4 font-semibold text-gray-600 text-right text-xs sm:text-base">
-                        {formatarMoeda(precoSeguro)}
-                      </td>
-                      <td className="px-4 sm:px-6 py-3 sm:py-4 font-black text-blue-700 text-right text-sm sm:text-lg">
-                        {formatarMoeda(totalProduto)}
-                      </td>
-                      <td className="px-4 sm:px-6 py-3 sm:py-4 text-center">
-                        <div className="flex justify-center items-center space-x-1 sm:space-x-2">
-                          <button
-                            type="button"
-                            onClick={() => handleEditar(produto)}
-                            disabled={processandoAcao}
-                            className="px-2 sm:px-4 py-1.5 sm:py-2 bg-gray-50 text-gray-700 hover:bg-gray-200 rounded-lg text-[10px] sm:text-xs font-bold transition-colors disabled:opacity-50 border border-gray-200 cursor-pointer"
-                            title="Editar Produto"
-                          >
-                            ✏️ <span className="hidden sm:inline">Editar</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeletar(produto.id)}
-                            disabled={processandoAcao}
-                            className="px-2 sm:px-3 py-1.5 sm:py-2 text-red-400 hover:text-red-700 hover:bg-red-50 rounded-lg text-[10px] sm:text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
-                            title="Excluir Produto"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+      {/* LISTA / TABELA DE ESTOQUE */}
+      {mostrarSkeleton ? (
+        <SkeletonLista linhas={5} />
+      ) : produtosFiltrados.length === 0 ? (
+        <div className="bg-white rounded-2xl shadow-sm border border-dashed border-gray-200 p-10 sm:p-14 text-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4">
+            <Package className="w-7 h-7" />
+          </div>
+          <p className="text-gray-800 text-base sm:text-lg font-extrabold">
+            {produtos.length === 0 ? 'Seu estoque está vazio' : 'Nenhum produto encontrado'}
+          </p>
+          <p className="text-gray-400 text-sm mt-1">
+            {produtos.length === 0
+              ? 'Cadastre seu primeiro item para controlar quantidades e valor imobilizado.'
+              : 'Tente alterar os termos de busca ou desativar o filtro.'}
+          </p>
         </div>
-      </div>
+      ) : (
+        <>
+          {/* CARDS NO MOBILE */}
+          <div className="md:hidden space-y-3">
+            {produtosFiltrados.map((produto) => {
+              const qtdSegura = limparNumero(produto.quantidade);
+              const precoSeguro = limparNumero(produto.preco);
+              const totalProduto = qtdSegura * precoSeguro;
+
+              return (
+                <div
+                  key={produto.id}
+                  className="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-extrabold text-gray-900 text-base truncate">{produto.nome}</p>
+                      <p className="text-xs text-gray-400 font-medium mt-0.5">Add em {produto.dataCadastro}</p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-lg font-black text-xs whitespace-nowrap tabular-nums ${
+                        qtdSegura <= 5
+                          ? 'bg-red-100 text-red-700 ring-1 ring-red-200'
+                          : 'bg-gray-100 text-gray-700'
+                      }`}
+                    >
+                      {qtdSegura} un
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-gray-100">
+                    <div className="tabular-nums">
+                      <p className="text-[11px] font-semibold text-gray-400">
+                        Unit: <span className="text-gray-700 font-bold">{formatarMoeda(precoSeguro)}</span>
+                      </p>
+                      <p className="text-base font-black text-blue-700">{formatarMoeda(totalProduto)}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleEditar(produto)}
+                        disabled={processandoAcao}
+                        className="px-3 py-2 bg-gray-100 text-gray-700 hover:bg-gray-200 rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <Pencil className="w-3.5 h-3.5" /> Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setProdutoParaExcluir(produto)}
+                        disabled={processandoAcao}
+                        aria-label="Excluir produto"
+                        className="p-2 text-red-500 bg-red-50 hover:bg-red-100 rounded-xl disabled:opacity-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* TABELA NO DESKTOP */}
+          <div className="hidden md:block bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden w-full">
+            <div className="overflow-x-auto w-full">
+              <table className="min-w-full text-left border-collapse whitespace-nowrap">
+                <thead>
+                  <tr className="bg-gray-50 border-b border-gray-100 text-xs uppercase tracking-widest text-gray-500 font-bold">
+                    <th className="px-6 py-4">Produto</th>
+                    <th className="px-6 py-4 text-center w-32">Estoque</th>
+                    <th className="px-6 py-4 text-right w-40">Preço</th>
+                    <th className="px-6 py-4 text-right w-40">Total</th>
+                    <th className="px-6 py-4 text-center w-44">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {produtosFiltrados.map((produto) => {
+                    const qtdSegura = limparNumero(produto.quantidade);
+                    const precoSeguro = limparNumero(produto.preco);
+                    const totalProduto = qtdSegura * precoSeguro;
+
+                    return (
+                      <tr key={produto.id} className="hover:bg-blue-50/40 transition-colors group">
+                        <td className="px-6 py-4">
+                          <span className="font-extrabold text-gray-900 text-base block">{produto.nome}</span>
+                          <span className="text-xs font-medium text-gray-400 mt-0.5 block">
+                            Add em {produto.dataCadastro}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 text-center">
+                          <span
+                            className={`px-3 py-1.5 rounded-lg font-black text-sm tabular-nums ${
+                              qtdSegura <= 5
+                                ? 'bg-red-100 text-red-700 ring-1 ring-red-200'
+                                : 'bg-gray-100 text-gray-700'
+                            }`}
+                          >
+                            {qtdSegura} un
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 font-semibold text-gray-600 text-right text-base tabular-nums">
+                          {formatarMoeda(precoSeguro)}
+                        </td>
+                        <td className="px-6 py-4 font-black text-blue-700 text-right text-lg tabular-nums">
+                          {formatarMoeda(totalProduto)}
+                        </td>
+                        <td className="px-6 py-4 text-center">
+                          <div className="flex justify-center items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleEditar(produto)}
+                              disabled={processandoAcao}
+                              className="px-3.5 py-2 bg-gray-50 text-gray-700 hover:bg-gray-200 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 border border-gray-200 flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setProdutoParaExcluir(produto)}
+                              disabled={processandoAcao}
+                              className="p-2 text-red-400 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+                              title="Excluir Produto"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

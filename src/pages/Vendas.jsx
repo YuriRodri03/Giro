@@ -1,4 +1,14 @@
 import { useState, useContext, useCallback, useMemo } from 'react';
+import {
+  ShoppingCart,
+  Plus,
+  X,
+  Pencil,
+  Trash2,
+  Loader2,
+  Receipt,
+  TrendingUp,
+} from 'lucide-react';
 import { AppContext } from '../utils/AppContext';
 import {
   adicionarLinha,
@@ -7,7 +17,9 @@ import {
   deletarLinha,
 } from '../services/googleSheets';
 import AlertaFlutuante from '../components/AlertaFlutuante';
+import ModalConfirmacao from '../components/ModalConfirmacao';
 import ProdutoVendaResumo from '../components/ProdutoVendaResumo';
+import { SkeletonLista } from '../components/SkeletonLoader';
 import {
   gerarId,
   limparNumero,
@@ -17,6 +29,7 @@ import {
   formatarDecimalBR,
   formatarCPFExibicao,
   obterDataHojeISO,
+  obterDataHojeBR,
   formataDataBrasil,
   formataDataIso,
   converterDataBRParaTimestamp,
@@ -24,23 +37,27 @@ import {
 import { getFluxosDeCaixa, vendaEstaQuitada } from '../utils/financeiro';
 
 export default function Vendas() {
-  const { vendas, setVendas, clientes, produtos, setProdutos, tokenGoogle, idPlanilha, nomeLoja } =
-    useContext(AppContext);
+  const {
+    vendas,
+    setVendas,
+    clientes,
+    produtos,
+    setProdutos,
+    tokenGoogle,
+    idPlanilha,
+    nomeLoja,
+    carregandoDados,
+  } = useContext(AppContext);
 
   const hoje = new Date();
 
-  // =========================================================================
-  // ESTADOS DO PDV / CARRINHO
-  // =========================================================================
   const [editandoId, setEditandoId] = useState(null);
   const [produtoAgrupadoOriginal, setProdutoAgrupadoOriginal] = useState(null);
 
-  // Cliente
   const [clienteSelecionado, setClienteSelecionado] = useState(null);
   const [termoBuscaCliente, setTermoBuscaCliente] = useState('');
   const [mostrarDropdownCliente, setMostrarDropdownCliente] = useState(false);
 
-  // Carrinho
   const [carrinho, setCarrinho] = useState([]);
   const [prodAtual, setProdAtual] = useState('');
   const [qtdAtual, setQtdAtual] = useState('1');
@@ -48,7 +65,6 @@ export default function Vendas() {
   const [termoBuscaProduto, setTermoBuscaProduto] = useState('');
   const [mostrarDropdownProduto, setMostrarDropdownProduto] = useState(false);
 
-  // Pagamento
   const [dataVenda, setDataVenda] = useState(() => obterDataHojeISO());
   const [formaPagamento, setFormaPagamento] = useState('Dinheiro');
   const [parcelasCartao, setParcelasCartao] = useState('1');
@@ -56,13 +72,12 @@ export default function Vendas() {
   const [valorEntrada, setValorEntrada] = useState('');
   const [dataPrimeiraParcela, setDataPrimeiraParcela] = useState('');
 
-  // Filtros da Tabela de Histórico
   const [filtroMes, setFiltroMes] = useState(() => String(hoje.getMonth() + 1).padStart(2, '0'));
   const [filtroAno, setFiltroAno] = useState(() => String(hoje.getFullYear()));
 
-  // Controles de Tela
   const [salvando, setSalvando] = useState(false);
   const [processandoAcao, setProcessandoAcao] = useState(false);
+  const [modalConfirmacao, setModalConfirmacao] = useState(null);
   const [alerta, setAlerta] = useState({ visivel: false, mensagem: '', tipo: 'sucesso' });
 
   const mostrarAlerta = useCallback((mensagem, tipo = 'sucesso') => {
@@ -72,9 +87,6 @@ export default function Vendas() {
     setAlerta((prev) => ({ ...prev, visivel: false }));
   }, []);
 
-  // =========================================================================
-  // LÓGICA DE CLIENTES E PRODUTOS (DROPDOWNS)
-  // =========================================================================
   const clientesFiltrados = useMemo(() => {
     const buscaLimpa = termoBuscaCliente.toLowerCase().trim();
     const buscaDigitos = termoBuscaCliente.replace(/\D/g, '');
@@ -113,9 +125,6 @@ export default function Vendas() {
     setMostrarDropdownProduto(false);
   };
 
-  // =========================================================================
-  // LÓGICA DO CARRINHO
-  // =========================================================================
   const adicionarAoCarrinho = () => {
     if (!prodAtual.trim() || !qtdAtual || !precoAtual) {
       mostrarAlerta('Preencha o Nome, Qtd e Valor do produto para adicionar.', 'erro');
@@ -166,9 +175,6 @@ export default function Vendas() {
 
   const totalVendaAtual = carrinho.reduce((acc, item) => acc + item.total, 0);
 
-  // =========================================================================
-  // SALVAR / EDITAR NO DRIVE
-  // =========================================================================
   const atualizarEstoqueEmLote = async (diferencasPorNome) => {
     const atualizacoesSheet = [];
     const novasQuantidadesPorId = new Map();
@@ -230,85 +236,18 @@ export default function Vendas() {
     setDataPrimeiraParcela('');
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    fecharAlerta();
-
-    if (carrinho.length === 0) {
-      mostrarAlerta('O carrinho está vazio! Adicione produtos antes de finalizar.', 'erro');
-      return;
-    }
-    if (!dataVenda) {
-      mostrarAlerta('A data da venda é obrigatória.', 'erro');
-      return;
-    }
-
-    const valorEntradaNumerico = converterMoedaParaNumero(valorEntrada);
-
-    if (formaPagamento === 'Crediário') {
-      if (!clienteSelecionado) {
-        mostrarAlerta('Vendas no Crediário exigem um Cliente vinculado!', 'erro');
-        return;
-      }
-      if (!dataPrimeiraParcela) {
-        mostrarAlerta('Defina a data de vencimento da 1ª parcela.', 'erro');
-        return;
-      }
-      if (valorEntradaNumerico < 0) {
-        mostrarAlerta('O valor de entrada não pode ser negativo!', 'erro');
-        return;
-      }
-      if (valorEntradaNumerico >= totalVendaAtual) {
-        mostrarAlerta('A entrada não pode quitar 100% da venda.', 'erro');
-        return;
-      }
-    }
-
-    if (!tokenGoogle || !idPlanilha) {
-      mostrarAlerta('Acesso negado: Faça login com o Google.', 'erro');
-      return;
-    }
-
+  const efetivarSalvamentoVenda = async (resumoEstoqueParaAbater) => {
     setSalvando(true);
-
-    const resumoEstoqueParaAbater = {};
-    carrinho.forEach((item) => {
-      if (!resumoEstoqueParaAbater[item.produto]) resumoEstoqueParaAbater[item.produto] = 0;
-      resumoEstoqueParaAbater[item.produto] += item.quantidade;
-    });
-
-    if (!editandoId) {
-      for (const nomeProd of Object.keys(resumoEstoqueParaAbater)) {
-        const prodEstoque = produtos.find((p) => p.nome === nomeProd);
-        const qtdRequerida = resumoEstoqueParaAbater[nomeProd];
-
-        if (prodEstoque && limparNumero(prodEstoque.quantidade) < qtdRequerida) {
-          if (
-            !window.confirm(
-              `Atenção: Só restam ${prodEstoque.quantidade}x de "${nomeProd}". Prosseguir e negativar o estoque?`
-            )
-          ) {
-            setSalvando(false);
-            return;
-          }
-        }
-      }
-    }
-
+    const valorEntradaNumerico = converterMoedaParaNumero(valorEntrada);
     const vendaAntiga = editandoId ? vendas.find((v) => String(v.id) === String(editandoId)) : null;
 
-    // Preserva os produtos originais quando estiver editando uma venda agrupada
     const nomeProdutoAgrupado =
       editandoId && produtoAgrupadoOriginal
         ? produtoAgrupadoOriginal
         : carrinho.map((item) => `${item.quantidade}x ${item.produto}`).join(' | ');
 
     const quantidadeAgrupada =
-      editandoId && produtoAgrupadoOriginal
-        ? 1
-        : carrinho.length === 1
-          ? carrinho[0].quantidade
-          : 1;
+      editandoId && produtoAgrupadoOriginal ? 1 : carrinho.length === 1 ? carrinho[0].quantidade : 1;
 
     const valorUnitarioAgrupado =
       editandoId && produtoAgrupadoOriginal
@@ -318,7 +257,6 @@ export default function Vendas() {
           : totalVendaAtual;
 
     const totalAgrupado = totalVendaAtual;
-
     const numParcelas =
       formaPagamento === 'Cartão'
         ? parcelasCartao
@@ -326,7 +264,6 @@ export default function Vendas() {
           ? parcelasCrediario
           : '-';
 
-    // Preserva histórico de parcelas pagas ao editar um Crediário sem mudar a quantidade de parcelas
     let pago = formaPagamento === 'Crediário' ? 'NÃO' : 'SIM';
     if (
       editandoId &&
@@ -368,7 +305,6 @@ export default function Vendas() {
       return;
     }
 
-    // Só abate o estoque em lote depois de confirmar que a venda foi salva no Drive
     let estoqueOk = true;
     if (!editandoId) {
       const deltas = {};
@@ -408,6 +344,77 @@ export default function Vendas() {
 
     cancelarEdicao();
     setSalvando(false);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    fecharAlerta();
+
+    if (carrinho.length === 0) {
+      mostrarAlerta('O carrinho está vazio! Adicione produtos antes de finalizar.', 'erro');
+      return;
+    }
+    if (!dataVenda) {
+      mostrarAlerta('A data da venda é obrigatória.', 'erro');
+      return;
+    }
+
+    const valorEntradaNumerico = converterMoedaParaNumero(valorEntrada);
+
+    if (formaPagamento === 'Crediário') {
+      if (!clienteSelecionado) {
+        mostrarAlerta('Vendas no Crediário exigem um Cliente vinculado!', 'erro');
+        return;
+      }
+      if (!dataPrimeiraParcela) {
+        mostrarAlerta('Defina a data de vencimento da 1ª parcela.', 'erro');
+        return;
+      }
+      if (valorEntradaNumerico < 0) {
+        mostrarAlerta('O valor de entrada não pode ser negativo!', 'erro');
+        return;
+      }
+      if (valorEntradaNumerico >= totalVendaAtual) {
+        mostrarAlerta('A entrada não pode quitar 100% da venda.', 'erro');
+        return;
+      }
+    }
+
+    if (!tokenGoogle || !idPlanilha) {
+      mostrarAlerta('Acesso negado: Faça login com o Google.', 'erro');
+      return;
+    }
+
+    const resumoEstoqueParaAbater = {};
+    carrinho.forEach((item) => {
+      if (!resumoEstoqueParaAbater[item.produto]) resumoEstoqueParaAbater[item.produto] = 0;
+      resumoEstoqueParaAbater[item.produto] += item.quantidade;
+    });
+
+    if (!editandoId) {
+      const alertasEstoque = [];
+      for (const nomeProd of Object.keys(resumoEstoqueParaAbater)) {
+        const prodEstoque = produtos.find((p) => p.nome === nomeProd);
+        const qtdRequerida = resumoEstoqueParaAbater[nomeProd];
+        if (prodEstoque && limparNumero(prodEstoque.quantidade) < qtdRequerida) {
+          alertasEstoque.push(`• "${nomeProd}": disponível ${prodEstoque.quantidade}x, vendendo ${qtdRequerida}x`);
+        }
+      }
+
+      if (alertasEstoque.length > 0) {
+        setModalConfirmacao({
+          tipo: 'estoque-insuficiente',
+          titulo: 'Estoque insuficiente',
+          mensagem: `Os seguintes itens ficarão com estoque negativo:\n${alertasEstoque.join('\n')}\n\nDeseja prosseguir com a venda?`,
+          textoConfirmar: 'Prosseguir venda',
+          variante: 'aviso',
+          payload: resumoEstoqueParaAbater,
+        });
+        return;
+      }
+    }
+
+    await efetivarSalvamentoVenda(resumoEstoqueParaAbater);
   };
 
   const handleEditar = (venda) => {
@@ -458,30 +465,56 @@ export default function Vendas() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDeletar = async (id) => {
-    if (window.confirm('Atenção: Excluir esta venda apagará seu registro financeiro. Continuar?')) {
+  const executarConfirmacaoModal = async () => {
+    if (!modalConfirmacao) return;
+
+    if (modalConfirmacao.tipo === 'estoque-insuficiente') {
+      const resumo = modalConfirmacao.payload;
+      setModalConfirmacao(null);
+      await efetivarSalvamentoVenda(resumo);
+      return;
+    }
+
+    if (modalConfirmacao.tipo === 'excluir-venda') {
+      const vendaExcluida = modalConfirmacao.payload;
       setProcessandoAcao(true);
-      const vendaExcluida = vendas.find((v) => String(v.id) === String(id));
-      const sucesso = await deletarLinha(tokenGoogle, idPlanilha, 'Vendas', id);
+      const sucesso = await deletarLinha(tokenGoogle, idPlanilha, 'Vendas', vendaExcluida.id);
 
       if (sucesso && !sucesso.error) {
-        setVendas((prev) => prev.filter((v) => String(v.id) !== String(id)));
+        setVendas((prev) => prev.filter((v) => String(v.id) !== String(vendaExcluida.id)));
         const textoProduto = String(vendaExcluida?.produto || '');
-        if (
-          vendaExcluida &&
-          !textoProduto.includes('|') &&
-          window.confirm(`Deseja devolver as ${vendaExcluida.quantidade} unidades ao Estoque?`)
-        ) {
-          const nomeLimpo = textoProduto.replace(/^\d+x\s/, '');
-          await atualizarEstoqueEmLote({ [nomeLimpo]: limparNumero(vendaExcluida.quantidade) });
-          mostrarAlerta('Venda removida e itens devolvidos ao estoque!');
+        setProcessandoAcao(false);
+
+        if (!textoProduto.includes('|')) {
+          setModalConfirmacao({
+            tipo: 'devolver-estoque',
+            titulo: 'Devolver itens ao estoque?',
+            mensagem: `Venda removida! Deseja devolver as ${vendaExcluida.quantidade} unidades de "${textoProduto.replace(/^\d+x\s/, '')}" ao estoque?`,
+            textoConfirmar: 'Sim, devolver',
+            textoCancelar: 'Não devolver',
+            variante: 'primario',
+            payload: vendaExcluida,
+          });
         } else {
+          setModalConfirmacao(null);
           mostrarAlerta('Venda removida definitivamente.');
         }
       } else {
+        setProcessandoAcao(false);
+        setModalConfirmacao(null);
         mostrarAlerta('Erro ao remover a venda no Google Drive.', 'erro');
       }
+      return;
+    }
+
+    if (modalConfirmacao.tipo === 'devolver-estoque') {
+      const vendaExcluida = modalConfirmacao.payload;
+      setProcessandoAcao(true);
+      const nomeLimpo = String(vendaExcluida.produto || '').replace(/^\d+x\s/, '');
+      await atualizarEstoqueEmLote({ [nomeLimpo]: limparNumero(vendaExcluida.quantidade) });
       setProcessandoAcao(false);
+      setModalConfirmacao(null);
+      mostrarAlerta('Itens devolvidos ao estoque com sucesso!');
     }
   };
 
@@ -515,22 +548,28 @@ export default function Vendas() {
       });
   }, [vendas, filtroMes, filtroAno]);
 
-  // Motor financeiro unificado com o Dashboard: soma todas as entradas reais recebidas no mês
-  const totalArrecadadoMes = useMemo(() => {
-    let total = 0;
+  const { totalArrecadadoMes, totalHoje, qtdVendasHoje } = useMemo(() => {
+    const hojeBR = obterDataHojeBR();
+    let totalMes = 0;
+    let valorHoje = 0;
+    let qtdHoje = 0;
+
     vendas.forEach((v) => {
+      if (v.data === hojeBR) {
+        qtdHoje += 1;
+        valorHoje += limparNumero(v.total);
+      }
       getFluxosDeCaixa(v).forEach((fluxo) => {
         if (!fluxo.data || !String(fluxo.data).includes('/')) return;
         const [, fMes, fAno] = String(fluxo.data).split('/');
         if (fMes === filtroMes && fAno === filtroAno) {
-          total += fluxo.valor;
+          totalMes += fluxo.valor;
         }
       });
     });
-    return total;
+    return { totalArrecadadoMes: totalMes, totalHoje: valorHoje, qtdVendasHoje: qtdHoje };
   }, [vendas, filtroMes, filtroAno]);
 
-  // Variáveis para resumo do Crediário
   const entradaAtual = converterMoedaParaNumero(valorEntrada);
   const parcelasCrediarioAtual = Number(parcelasCrediario) || 1;
   const valorParcelaAtual =
@@ -538,30 +577,71 @@ export default function Vendas() {
       ? Math.round(((totalVendaAtual - entradaAtual) / parcelasCrediarioAtual) * 100) / 100
       : 0;
 
+  const mostrarSkeleton = carregandoDados && vendas.length === 0;
+
   return (
-    <div className="font-sans relative max-w-7xl mx-auto space-y-6 sm:space-y-8 p-4 sm:p-6 lg:p-8 w-full overflow-hidden">
+    <div className="font-sans relative max-w-7xl mx-auto space-y-6 sm:space-y-8 p-4 sm:p-6 lg:p-8 w-full">
       {alerta.visivel && (
         <AlertaFlutuante mensagem={alerta.mensagem} tipo={alerta.tipo} onClose={fecharAlerta} />
       )}
 
+      <ModalConfirmacao
+        aberto={Boolean(modalConfirmacao)}
+        titulo={modalConfirmacao?.titulo}
+        mensagem={modalConfirmacao?.mensagem}
+        textoConfirmar={modalConfirmacao?.textoConfirmar}
+        textoCancelar={modalConfirmacao?.textoCancelar || 'Cancelar'}
+        variante={modalConfirmacao?.variante}
+        carregando={processandoAcao}
+        onConfirmar={executarConfirmacaoModal}
+        onCancelar={() => {
+          if (modalConfirmacao?.tipo === 'devolver-estoque') {
+            mostrarAlerta('Venda removida definitivamente.');
+          }
+          setModalConfirmacao(null);
+        }}
+      />
+
       {/* HEADER PAGE */}
-      <div className="bg-white p-5 sm:p-8 rounded-2xl shadow-sm border border-gray-100 flex flex-col xl:flex-row justify-between xl:items-center gap-4 w-full">
+      <div className="bg-white p-5 sm:p-8 rounded-2xl shadow-sm border border-gray-100 flex flex-col md:flex-row justify-between md:items-center gap-4 w-full">
         <div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">PDV / Lançamentos</h2>
           <p className="text-sm sm:text-base text-gray-500 mt-1">Registre as saídas da {nomeLoja}</p>
         </div>
+
+        <div className="bg-emerald-50 px-5 py-3 rounded-xl border border-emerald-200 shadow-sm flex items-center gap-3.5 w-full md:w-auto">
+          <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center flex-shrink-0">
+            <TrendingUp className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-[10px] sm:text-xs text-emerald-800 font-bold uppercase tracking-widest">
+              Vendas Hoje ({qtdVendasHoje})
+            </p>
+            <p className="text-xl sm:text-2xl font-black text-emerald-700 tabular-nums">
+              {formatarMoeda(totalHoje)}
+            </p>
+          </div>
+        </div>
       </div>
 
-      {/* FORMULÁRIO DE CHECKOUT (CARRINHO) */}
+      {/* FORMULÁRIO DE CHECKOUT (overflow-visible para não cortar os dropdowns!) */}
       <form
         onSubmit={handleSubmit}
-        className={`bg-white p-5 sm:p-8 rounded-2xl border shadow-lg transition-all duration-300 w-full overflow-hidden ${
-          editandoId ? 'border-yellow-300 ring-4 ring-yellow-50' : 'border-blue-100 shadow-blue-50/20'
+        className={`bg-white p-5 sm:p-8 rounded-2xl border shadow-lg transition-all duration-300 w-full overflow-visible ${
+          editandoId ? 'border-amber-300 ring-4 ring-amber-50' : 'border-blue-100 shadow-blue-50/20'
         }`}
       >
         <div className="flex justify-between items-center mb-6 border-b border-gray-100 pb-3">
-          <h3 className="text-lg sm:text-xl font-bold text-gray-800">
-            {editandoId ? '✏️ Modo de Edição de Venda' : '🛒 Novo Checkout'}
+          <h3 className="text-lg sm:text-xl font-bold text-gray-800 flex items-center gap-2.5">
+            {editandoId ? (
+              <>
+                <Pencil className="w-5 h-5 text-amber-500" /> Modo de Edição de Venda
+              </>
+            ) : (
+              <>
+                <ShoppingCart className="w-5 h-5 text-blue-600" /> Novo Checkout
+              </>
+            )}
           </h3>
           {editandoId && (
             <button
@@ -612,7 +692,7 @@ export default function Vendas() {
                 <div className="fixed inset-0 z-10" onClick={() => setMostrarDropdownCliente(false)}></div>
               )}
               {mostrarDropdownCliente && (
-                <ul className="absolute z-20 w-full bg-white border border-gray-200 shadow-xl max-h-56 overflow-y-auto rounded-xl mt-1 divide-y divide-gray-50">
+                <ul className="absolute z-30 w-full bg-white border border-gray-200 shadow-xl max-h-60 overflow-y-auto rounded-xl mt-1 divide-y divide-gray-50">
                   <li
                     className="px-5 py-3 hover:bg-gray-50 cursor-pointer text-gray-500 italic text-sm"
                     onClick={() => selecionarCliente(null)}
@@ -645,7 +725,7 @@ export default function Vendas() {
         {!editandoId && (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-4 w-full bg-blue-50/30 p-4 rounded-xl border border-blue-50">
             <div className="sm:col-span-6 relative w-full">
-              <label className="mb-1 text-xs font-semibold text-gray-600">Produto</label>
+              <label className="mb-1 text-xs font-semibold text-gray-600 block">Produto</label>
               <input
                 type="text"
                 placeholder="Buscar produto..."
@@ -662,9 +742,9 @@ export default function Vendas() {
                 <div className="fixed inset-0 z-10" onClick={() => setMostrarDropdownProduto(false)}></div>
               )}
               {mostrarDropdownProduto && (
-                <ul className="absolute z-20 w-full bg-white border border-gray-200 shadow-xl max-h-56 overflow-y-auto rounded-xl mt-1 divide-y divide-gray-50">
+                <ul className="absolute z-30 w-full bg-white border border-gray-200 shadow-xl max-h-60 overflow-y-auto rounded-xl mt-1 divide-y divide-gray-50">
                   <li
-                    className="px-4 py-2 hover:bg-gray-50 cursor-pointer text-gray-500 italic text-xs"
+                    className="px-4 py-2.5 hover:bg-gray-50 cursor-pointer text-gray-500 italic text-xs"
                     onClick={() => selecionarProduto(null)}
                   >
                     -- Digitar Manualmente --
@@ -672,11 +752,11 @@ export default function Vendas() {
                   {produtosFiltrados.map((p) => (
                     <li
                       key={p.id}
-                      className="px-4 py-2 hover:bg-blue-50 cursor-pointer flex justify-between items-center"
+                      className="px-4 py-2.5 hover:bg-blue-50 cursor-pointer flex justify-between items-center gap-2"
                       onClick={() => selecionarProduto(p)}
                     >
                       <span className="font-bold text-gray-800 text-xs sm:text-sm truncate">{p.nome}</span>
-                      <span className="text-[10px] font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded-md whitespace-nowrap">
+                      <span className="text-[10px] font-bold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md whitespace-nowrap tabular-nums">
                         Qtd: {p.quantidade} | {formatarMoeda(p.preco)}
                       </span>
                     </li>
@@ -686,7 +766,7 @@ export default function Vendas() {
             </div>
 
             <div className="sm:col-span-2 w-full">
-              <label className="mb-1 text-xs font-semibold text-gray-600">Qtd.</label>
+              <label className="mb-1 text-xs font-semibold text-gray-600 block">Qtd.</label>
               <input
                 type="number"
                 min="1"
@@ -697,7 +777,7 @@ export default function Vendas() {
             </div>
 
             <div className="sm:col-span-2 w-full">
-              <label className="mb-1 text-xs font-semibold text-gray-600">Unit. (R$)</label>
+              <label className="mb-1 text-xs font-semibold text-gray-600 block">Unit. (R$)</label>
               <input
                 type="text"
                 inputMode="numeric"
@@ -712,9 +792,9 @@ export default function Vendas() {
               <button
                 type="button"
                 onClick={adicionarAoCarrinho}
-                className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-sm transition-all hover:-translate-y-0.5 cursor-pointer"
+                className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-sm transition-all hover:-translate-y-0.5 flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                ➕ Add
+                <Plus className="w-4 h-4" /> Add
               </button>
             </div>
           </div>
@@ -723,7 +803,7 @@ export default function Vendas() {
         <div className="mb-8 w-full">
           {carrinho.length === 0 ? (
             <div className="p-8 text-center bg-gray-50 border border-dashed border-gray-200 rounded-xl">
-              <span className="text-3xl opacity-50 block mb-2">🛒</span>
+              <ShoppingCart className="w-8 h-8 text-gray-300 mx-auto mb-2" />
               <p className="text-gray-400 font-medium text-sm">O carrinho está vazio.</p>
             </div>
           ) : (
@@ -732,31 +812,32 @@ export default function Vendas() {
                 {carrinho.map((item) => (
                   <li
                     key={item.idTemp}
-                    className="p-3 sm:p-4 flex justify-between items-center bg-white hover:bg-gray-50 transition-colors group"
+                    className="p-3 sm:p-4 flex justify-between items-center bg-white hover:bg-gray-50 transition-colors"
                   >
                     <div className="flex items-center gap-3 w-[60%]">
-                      <span className="bg-blue-100 text-blue-700 font-black text-[10px] sm:text-xs px-2 sm:px-2.5 py-1 rounded-lg">
+                      <span className="bg-blue-100 text-blue-700 font-black text-[10px] sm:text-xs px-2 sm:px-2.5 py-1 rounded-lg tabular-nums">
                         {item.quantidade}x
                       </span>
                       <div className="truncate">
                         <p className="font-extrabold text-gray-900 text-sm sm:text-base truncate">{item.produto}</p>
-                        <p className="text-[10px] sm:text-xs text-gray-500 font-medium">
+                        <p className="text-[10px] sm:text-xs text-gray-500 font-medium tabular-nums">
                           {formatarMoeda(item.valorUnitario)} un.
                           {editandoId && produtoAgrupadoOriginal ? ' (Itens preservados na edição)' : ''}
                         </p>
                       </div>
                     </div>
                     <div className="flex items-center justify-end gap-3 sm:gap-4 w-[40%]">
-                      <span className="font-black text-gray-900 text-sm sm:text-lg truncate">
+                      <span className="font-black text-gray-900 text-sm sm:text-lg truncate tabular-nums">
                         {formatarMoeda(item.total)}
                       </span>
                       {!editandoId && (
                         <button
                           type="button"
                           onClick={() => removerDoCarrinho(item.idTemp)}
+                          aria-label="Remover item"
                           className="text-red-400 hover:text-red-600 bg-red-50 hover:bg-red-100 p-1.5 sm:p-2 rounded-lg transition-colors flex-shrink-0 cursor-pointer"
                         >
-                          ✕
+                          <X className="w-4 h-4" />
                         </button>
                       )}
                     </div>
@@ -767,7 +848,7 @@ export default function Vendas() {
                 <span className="font-bold text-gray-500 uppercase tracking-widest text-[10px] sm:text-xs">
                   Subtotal do Carrinho
                 </span>
-                <span className="font-black text-blue-700 text-xl sm:text-2xl">
+                <span className="font-black text-blue-700 text-xl sm:text-2xl tabular-nums">
                   {formatarMoeda(totalVendaAtual)}
                 </span>
               </div>
@@ -801,10 +882,10 @@ export default function Vendas() {
               onChange={(e) => setFormaPagamento(e.target.value)}
               className="w-full px-4 py-3 bg-gray-50/50 rounded-xl border border-gray-200 focus:ring-2 focus:ring-green-500 text-sm font-extrabold text-green-700"
             >
-              <option value="Dinheiro">💵 Dinheiro</option>
-              <option value="Pix">💠 Pix</option>
-              <option value="Cartão">💳 Cartão</option>
-              <option value="Crediário">📝 Crediário (Fiado)</option>
+              <option value="Dinheiro">Dinheiro</option>
+              <option value="Pix">Pix</option>
+              <option value="Cartão">Cartão</option>
+              <option value="Crediário">Crediário (Fiado)</option>
             </select>
           </div>
 
@@ -832,7 +913,7 @@ export default function Vendas() {
                 <select
                   value={parcelasCrediario}
                   onChange={(e) => setParcelasCrediario(e.target.value)}
-                  className="w-full px-4 py-3 bg-yellow-50/50 rounded-xl border border-yellow-200 focus:ring-2 focus:ring-yellow-500 text-sm font-medium"
+                  className="w-full px-4 py-3 bg-amber-50/50 rounded-xl border border-amber-200 focus:ring-2 focus:ring-amber-500 text-sm font-medium"
                 >
                   {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((num) => (
                     <option key={num} value={num}>
@@ -849,7 +930,7 @@ export default function Vendas() {
                   value={valorEntrada}
                   onChange={(e) => setValorEntrada(aplicarMascaraMoeda(e.target.value))}
                   placeholder="0,00"
-                  className="w-full px-4 py-3 bg-yellow-50/50 rounded-xl border border-yellow-200 text-sm font-medium"
+                  className="w-full px-4 py-3 bg-amber-50/50 rounded-xl border border-amber-200 text-sm font-medium"
                 />
               </div>
               <div className="flex flex-col sm:col-span-2 lg:col-span-1 w-full">
@@ -860,7 +941,7 @@ export default function Vendas() {
                   type="date"
                   value={dataPrimeiraParcela}
                   onChange={(e) => setDataPrimeiraParcela(e.target.value)}
-                  className="w-full px-4 py-3 bg-yellow-50/50 rounded-xl border border-yellow-200 text-sm font-medium"
+                  className="w-full px-4 py-3 bg-amber-50/50 rounded-xl border border-amber-200 text-sm font-medium"
                 />
               </div>
             </>
@@ -871,17 +952,17 @@ export default function Vendas() {
         <div className="mt-8 flex flex-col md:flex-row items-center justify-between border-t border-gray-100 pt-6 sm:pt-8 gap-4 sm:gap-6 w-full">
           <div className="text-base text-gray-500 text-center md:text-left font-semibold w-full md:w-auto">
             {formaPagamento === 'Crediário' && totalVendaAtual > 0 && (
-              <div className="mb-4 p-4 bg-yellow-50 border border-yellow-200 rounded-xl text-sm text-yellow-800 shadow-sm text-left w-full overflow-hidden">
-                <p className="font-extrabold mb-2 uppercase tracking-widest text-[11px] text-yellow-700">
-                  🧾 Resumo do Fiado
+              <div className="mb-4 md:mb-0 p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900 shadow-sm text-left w-full">
+                <p className="font-extrabold mb-2 uppercase tracking-widest text-[11px] text-amber-700 flex items-center gap-1.5">
+                  <Receipt className="w-3.5 h-3.5" /> Resumo do Fiado
                 </p>
-                <div className="flex justify-between items-center mb-1">
+                <div className="flex justify-between items-center mb-1 gap-4">
                   <span className="font-medium">Entrada recebida:</span>
-                  <span className="font-black">{formatarMoeda(entradaAtual)}</span>
+                  <span className="font-black tabular-nums">{formatarMoeda(entradaAtual)}</span>
                 </div>
-                <div className="flex justify-between items-center">
+                <div className="flex justify-between items-center gap-4">
                   <span className="font-medium">Restante parcelado:</span>
-                  <span className="font-black text-red-600 truncate ml-2">
+                  <span className="font-black text-red-600 truncate tabular-nums">
                     {parcelasCrediarioAtual}x de {formatarMoeda(valorParcelaAtual > 0 ? valorParcelaAtual : 0)}
                   </span>
                 </div>
@@ -892,19 +973,19 @@ export default function Vendas() {
           <button
             type="submit"
             disabled={salvando || carrinho.length === 0}
-            className={`w-full md:w-auto px-8 sm:px-12 py-4 text-white text-base sm:text-lg font-bold rounded-xl shadow-lg transition-all ${
+            className={`w-full md:w-auto px-8 sm:px-12 py-4 text-white text-base sm:text-lg font-bold rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 ${
               salvando
                 ? 'bg-gray-400 cursor-wait'
                 : carrinho.length === 0
                   ? 'bg-gray-300 cursor-not-allowed shadow-none'
                   : editandoId
-                    ? 'bg-yellow-500 hover:bg-yellow-600 sm:hover:-translate-y-0.5 cursor-pointer'
-                    : 'bg-green-600 hover:bg-green-700 sm:hover:-translate-y-0.5 cursor-pointer'
+                    ? 'bg-amber-500 hover:bg-amber-600 sm:hover:-translate-y-0.5 cursor-pointer'
+                    : 'bg-emerald-600 hover:bg-emerald-700 sm:hover:-translate-y-0.5 cursor-pointer'
             }`}
           >
             {salvando ? (
               <>
-                <span className="animate-spin mr-2 inline-block">⏳</span> Processando...
+                <Loader2 className="w-5 h-5 animate-spin" /> Processando...
               </>
             ) : editandoId ? (
               'Atualizar Venda'
@@ -916,13 +997,13 @@ export default function Vendas() {
       </form>
 
       {/* HISTÓRICO DE VENDAS */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 mt-10 sm:mt-12 gap-4 w-full">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 mt-10 sm:mt-12 gap-4 w-full">
         <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900">Histórico de Saídas</h3>
 
         <div className="flex flex-col sm:flex-row space-y-3 sm:space-y-0 sm:space-x-3 w-full md:w-auto">
-          <div className="flex items-center justify-between sm:justify-start space-x-3 bg-green-50 px-4 sm:px-5 py-2.5 rounded-xl border border-green-200 shadow-sm w-full sm:w-auto">
-            <span className="text-green-800 font-bold text-xs sm:text-sm">Caixa Mensal:</span>
-            <span className="text-green-700 font-black text-base sm:text-lg">
+          <div className="flex items-center justify-between sm:justify-start space-x-3 bg-emerald-50 px-4 sm:px-5 py-2.5 rounded-xl border border-emerald-200 shadow-sm w-full sm:w-auto">
+            <span className="text-emerald-800 font-bold text-xs sm:text-sm">Caixa Mensal:</span>
+            <span className="text-emerald-700 font-black text-base sm:text-lg tabular-nums">
               {formatarMoeda(totalArrecadadoMes)}
             </span>
           </div>
@@ -960,104 +1041,196 @@ export default function Vendas() {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden w-full">
-        <div className="overflow-x-auto hide-scrollbar w-full">
-          <table className="min-w-full text-left border-collapse whitespace-nowrap">
-            <thead>
-              <tr className="bg-gray-50 border-b border-gray-100 text-[10px] sm:text-xs uppercase tracking-widest text-gray-500 font-bold">
-                <th className="p-4 sm:p-6 w-24">Data</th>
-                <th className="p-4 sm:p-6">Detalhes do Pedido</th>
-                <th className="p-4 sm:p-6 hidden md:table-cell">Cliente</th>
-                <th className="p-4 sm:p-6 text-center">Forma de Pag.</th>
-                <th className="p-4 sm:p-6 text-right w-32">Total</th>
-                <th className="p-4 sm:p-6 text-center w-28">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {vendasFiltradasDaTabela.length === 0 ? (
-                <tr>
-                  <td colSpan="6" className="p-8 sm:p-12 text-center text-gray-400 font-medium text-sm sm:text-base">
-                    Nenhuma venda encontrada no filtro selecionado.
-                  </td>
-                </tr>
-              ) : (
-                vendasFiltradasDaTabela.map((venda) => (
-                  <tr key={venda.id} className="hover:bg-green-50/40 transition-colors group align-top">
-                    <td className="p-4 sm:p-6 text-gray-500 text-xs sm:text-sm font-semibold pt-5">{venda.data}</td>
-
-                    <td className="p-4 sm:p-6">
+      {mostrarSkeleton ? (
+        <SkeletonLista linhas={5} />
+      ) : vendasFiltradasDaTabela.length === 0 ? (
+        <div className="bg-white rounded-2xl shadow-sm border border-dashed border-gray-200 p-10 text-center text-gray-400 font-medium text-sm sm:text-base">
+          Nenhuma venda encontrada no filtro selecionado.
+        </div>
+      ) : (
+        <>
+          {/* CARDS NO MOBILE */}
+          <div className="md:hidden space-y-3">
+            {vendasFiltradasDaTabela.map((venda) => {
+              const pendente = venda.formaPagamento === 'Crediário' && !vendaEstaQuitada(venda);
+              return (
+                <div
+                  key={venda.id}
+                  className="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                        <span className="text-xs font-bold text-gray-400">{venda.data}</span>
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-bold rounded-md ${
+                            venda.formaPagamento === 'Crediário'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {venda.formaPagamento}
+                          {venda.formaPagamento === 'Cartão' || venda.formaPagamento === 'Crediário'
+                            ? ` (${venda.parcelasCartao || 1}x)`
+                            : ''}
+                        </span>
+                        {pendente && (
+                          <span className="text-[9px] font-bold text-red-600 bg-red-50 border border-red-100 px-1.5 py-0.5 rounded uppercase">
+                            A Receber
+                          </span>
+                        )}
+                      </div>
                       <ProdutoVendaResumo
                         produto={venda.produto}
                         quantidade={venda.quantidade}
                         valorUnitario={venda.valorUnitario}
                       />
-                    </td>
+                      <p className="text-xs text-gray-500 font-medium mt-1">
+                        Cliente: <strong className="text-gray-700">{getNomeCliente(venda.clienteId)}</strong>
+                      </p>
+                    </div>
+                  </div>
 
-                    <td className="p-4 sm:p-6 text-gray-700 hidden md:table-cell font-medium text-sm truncate max-w-[150px] pt-5">
-                      {getNomeCliente(venda.clienteId)}
-                    </td>
-
-                    <td className="p-4 sm:p-6 text-center pt-5">
-                      <span
-                        className={`inline-block px-3 py-1.5 text-[10px] sm:text-xs font-bold rounded-lg tracking-wide ${
-                          venda.formaPagamento === 'Crediário'
-                            ? 'bg-yellow-100 text-yellow-800'
-                            : 'bg-green-100 text-green-800'
-                        }`}
-                      >
-                        {venda.formaPagamento}{' '}
-                        {venda.formaPagamento === 'Cartão' || venda.formaPagamento === 'Crediário'
-                          ? `(${venda.parcelasCartao || 1}x)`
-                          : ''}
-                      </span>
-
-                      {venda.formaPagamento === 'Crediário' && (
-                        <div className="mt-2 text-[10px] text-gray-500 font-medium">
-                          Entrada: <strong className="text-gray-800">{formatarMoeda(venda.valorEntrada)}</strong>
-                          <br />
-                          Venc. 1ª: <strong className="text-gray-800">{venda.dataPrimeiraParcela}</strong>
-                        </div>
-                      )}
-                      {venda.formaPagamento === 'Crediário' && !vendaEstaQuitada(venda) && (
-                        <span className="inline-block mt-2 text-[9px] font-bold text-red-600 bg-red-50 border border-red-100 px-2 py-0.5 rounded uppercase tracking-widest">
-                          A Receber
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="p-4 sm:p-6 font-black text-gray-900 text-right text-base sm:text-lg pt-5">
+                  <div className="flex items-center justify-between pt-3 border-t border-gray-100">
+                    <span className="font-black text-gray-900 text-lg tabular-nums">
                       {formatarMoeda(venda.total)}
-                    </td>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleEditar(venda)}
+                        disabled={processandoAcao}
+                        className="px-3 py-2 bg-amber-100 text-amber-800 rounded-xl text-xs font-bold flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <Pencil className="w-3.5 h-3.5" /> Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setModalConfirmacao({
+                            tipo: 'excluir-venda',
+                            titulo: 'Excluir venda',
+                            mensagem: 'Excluir esta venda apagará seu registro financeiro permanentemente. Deseja continuar?',
+                            textoConfirmar: 'Excluir venda',
+                            variante: 'perigo',
+                            payload: venda,
+                          })
+                        }
+                        disabled={processandoAcao}
+                        aria-label="Excluir venda"
+                        className="p-2 text-red-500 bg-red-50 rounded-xl disabled:opacity-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
 
-                    <td className="p-4 sm:p-6 text-center space-x-1 sm:space-x-2 pt-4">
-                      <div className="flex justify-center items-center h-full">
-                        <button
-                          type="button"
-                          onClick={() => handleEditar(venda)}
-                          disabled={processandoAcao}
-                          className="px-3 sm:px-4 py-1.5 sm:py-2 bg-yellow-100 text-yellow-700 hover:bg-yellow-200 rounded-lg text-[10px] sm:text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
-                          title="Editar Venda"
-                        >
-                          ✏️ <span className="hidden lg:inline">Editar</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeletar(venda.id)}
-                          disabled={processandoAcao}
-                          className="px-2.5 sm:px-3 py-1.5 sm:py-2 text-red-400 hover:text-red-700 hover:bg-red-50 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 ml-1 sm:ml-2 cursor-pointer"
-                          title="Excluir Venda"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </td>
+          {/* TABELA NO DESKTOP */}
+          <div className="hidden md:block bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden w-full">
+            <div className="overflow-x-auto w-full">
+              <table className="min-w-full text-left border-collapse whitespace-nowrap">
+                <thead>
+                  <tr className="bg-gray-50 border-b border-gray-100 text-xs uppercase tracking-widest text-gray-500 font-bold">
+                    <th className="p-5 w-28">Data</th>
+                    <th className="p-5">Detalhes do Pedido</th>
+                    <th className="p-5">Cliente</th>
+                    <th className="p-5 text-center">Forma de Pag.</th>
+                    <th className="p-5 text-right w-36">Total</th>
+                    <th className="p-5 text-center w-36">Ações</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {vendasFiltradasDaTabela.map((venda) => (
+                    <tr key={venda.id} className="hover:bg-emerald-50/30 transition-colors group align-top">
+                      <td className="p-5 text-gray-500 text-sm font-semibold">{venda.data}</td>
+
+                      <td className="p-5">
+                        <ProdutoVendaResumo
+                          produto={venda.produto}
+                          quantidade={venda.quantidade}
+                          valorUnitario={venda.valorUnitario}
+                        />
+                      </td>
+
+                      <td className="p-5 text-gray-700 font-medium text-sm truncate max-w-[160px]">
+                        {getNomeCliente(venda.clienteId)}
+                      </td>
+
+                      <td className="p-5 text-center">
+                        <span
+                          className={`inline-block px-3 py-1 text-xs font-bold rounded-lg tracking-wide ${
+                            venda.formaPagamento === 'Crediário'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {venda.formaPagamento}{' '}
+                          {venda.formaPagamento === 'Cartão' || venda.formaPagamento === 'Crediário'
+                            ? `(${venda.parcelasCartao || 1}x)`
+                            : ''}
+                        </span>
+
+                        {venda.formaPagamento === 'Crediário' && (
+                          <div className="mt-1.5 text-[11px] text-gray-500 font-medium tabular-nums">
+                            Entrada: <strong className="text-gray-800">{formatarMoeda(venda.valorEntrada)}</strong>
+                            <br />
+                            Venc. 1ª: <strong className="text-gray-800">{venda.dataPrimeiraParcela}</strong>
+                          </div>
+                        )}
+                        {venda.formaPagamento === 'Crediário' && !vendaEstaQuitada(venda) && (
+                          <span className="inline-block mt-1.5 text-[10px] font-bold text-red-600 bg-red-50 border border-red-100 px-2 py-0.5 rounded uppercase tracking-widest">
+                            A Receber
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="p-5 font-black text-gray-900 text-right text-lg tabular-nums">
+                        {formatarMoeda(venda.total)}
+                      </td>
+
+                      <td className="p-5 text-center">
+                        <div className="flex justify-center items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleEditar(venda)}
+                            disabled={processandoAcao}
+                            className="px-3 py-2 bg-amber-100 text-amber-800 hover:bg-amber-200 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                            title="Editar Venda"
+                          >
+                            <Pencil className="w-3.5 h-3.5" /> Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setModalConfirmacao({
+                                tipo: 'excluir-venda',
+                                titulo: 'Excluir venda',
+                                mensagem: 'Excluir esta venda apagará seu registro financeiro permanentemente. Deseja continuar?',
+                                textoConfirmar: 'Excluir venda',
+                                variante: 'perigo',
+                                payload: venda,
+                              })
+                            }
+                            disabled={processandoAcao}
+                            className="p-2 text-red-400 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+                            title="Excluir Venda"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

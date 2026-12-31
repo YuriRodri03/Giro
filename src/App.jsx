@@ -46,11 +46,18 @@ const RotaProtegidaAdmin = ({ children }) => {
 };
 
 function AppRoutes() {
+  const { tokenGoogle, isAdmin } = useContext(AppContext);
+  const temBottomNav = Boolean(tokenGoogle && !isAdmin);
+
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col font-sans text-gray-900 overflow-x-hidden w-full max-w-full">
       <Navbar />
 
-      <main className="flex-1 w-full max-w-full flex flex-col relative">
+      <main
+        className={`flex-1 w-full max-w-full flex flex-col relative ${
+          temBottomNav ? 'pb-20 lg:pb-0 print:pb-0' : ''
+        }`}
+      >
         <Suspense fallback={<CarregandoPagina />}>
           <Routes>
             <Route path="/" element={<Home />} />

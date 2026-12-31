@@ -1,8 +1,24 @@
 // src/pages/Home.jsx
 import { useCallback, useContext, useState, useEffect } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import {
+  Cloud,
+  ArrowRight,
+  Package,
+  TrendingUp,
+  FileText,
+  Check,
+  Lock,
+  CreditCard,
+  MessageCircle,
+  Mail,
+  Globe,
+  X,
+  ShieldCheck,
+} from 'lucide-react';
 import { AppContext } from '../utils/AppContext';
 import { useGoogleAuth } from '../hooks/useGoogleAuth';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { API_URL, INFINITEPAY_HANDLE } from '../config/api';
 import AlertaFlutuante from '../components/AlertaFlutuante';
 import QrCodeImage from '../components/QrCodeImage';
@@ -27,6 +43,9 @@ export default function Home() {
     setAlerta((prev) => ({ ...prev, visivel: false }));
   }, []);
 
+  useEscapeKey(mostrarTermosLogin, () => setMostrarTermosLogin(false));
+  useEscapeKey(mostrarModalPagamento, () => setMostrarModalPagamento(false));
+
   const { fazerLogin, autenticando } = useGoogleAuth({
     onAviso: mostrarAlerta,
     onTesteIniciado: () =>
@@ -46,7 +65,6 @@ export default function Home() {
     fetch(`${API_URL}/api/health`).catch(() => {});
   }, [tokenGoogle]);
 
-  // Abre modal de renovação caso redirecionado da Navbar por assinatura inativa/vencida
   useEffect(() => {
     if (searchParams.get('bloqueado') === '1') {
       setPlanoEscolhido({ nome: 'Renovação', valor: '35,00' });
@@ -55,7 +73,6 @@ export default function Home() {
     }
   }, [searchParams, setSearchParams]);
 
-  // Redireciona se já estiver autenticado
   useEffect(() => {
     if (tokenGoogle && !mostrarModalPagamento && !autenticando) {
       navigate(isAdmin ? '/operacoes' : '/dashboard', { replace: true });
@@ -92,9 +109,9 @@ export default function Home() {
       <div className="absolute top-0 left-[-10%] w-[60%] sm:w-[40%] h-[40%] rounded-full bg-blue-200/50 blur-[100px] sm:blur-[120px] pointer-events-none"></div>
       <div className="absolute bottom-0 right-[-10%] w-[50%] sm:w-[30%] h-[30%] rounded-full bg-indigo-200/50 blur-[100px] sm:blur-[120px] pointer-events-none"></div>
 
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-12 sm:pt-24 sm:pb-16 z-10 w-full text-center">
-        <div className="inline-block px-4 py-1.5 rounded-full bg-blue-600 border border-blue-500 text-white font-bold text-xs sm:text-sm tracking-wide mb-6 sm:mb-8 shadow-sm animate-fade-in-down">
-          🚀 O seu negócio conectado na Nuvem
+      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-12 sm:pt-24 sm:pb-16 z-10 w-full text-center">
+        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-600 border border-blue-500 text-white font-bold text-xs sm:text-sm tracking-wide mb-6 sm:mb-8 shadow-sm animate-fade-in-down">
+          <Cloud className="w-4 h-4" />O seu negócio conectado na Nuvem
         </div>
 
         <h1
@@ -109,10 +126,10 @@ export default function Home() {
         </h1>
 
         <p
-          className="mt-4 text-base sm:text-lg lg:text-xl text-gray-600 mb-8 sm:mb-10 max-w-3xl mx-auto animate-fade-in-down font-medium"
+          className="mt-4 text-base sm:text-lg lg:text-xl text-gray-600 mb-8 sm:mb-10 max-w-3xl mx-auto animate-fade-in-down font-medium leading-relaxed"
           style={{ animationDelay: '200ms' }}
         >
-          O GIRO é um aplicativo de gestão financeira e controle de estoque criado para pequenos lojistas. Nossa finalidade é organizar suas vendas e carnês armazenando os dados exclusivamente na sua própria conta do Google Drive, garantindo privacidade e controle total sobre suas informações, sem banco de dados de terceiros.
+          O GIRO é um aplicativo de gestão financeira e controle de estoque criado para pequenos lojistas. Organize suas vendas, despesas e carnês armazenando os dados exclusivamente na sua própria conta do Google Drive — com privacidade e controle total.
         </p>
 
         <div
@@ -127,12 +144,8 @@ export default function Home() {
               autenticando ? 'bg-gray-400 cursor-not-allowed' : 'bg-gray-900 hover:bg-black'
             }`}
           >
-            {autenticando ? 'Iniciando...' : 'Começar Meu Teste Grátis'}
-            {!autenticando && (
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3" />
-              </svg>
-            )}
+            {autenticando ? 'Iniciando...' : 'Começar Meu Teste Grátis (30 dias)'}
+            {!autenticando && <ArrowRight className="w-5 h-5" />}
           </button>
         </div>
       </div>
@@ -140,30 +153,30 @@ export default function Home() {
       <div className="relative w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 z-10">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
           <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 sm:hover:shadow-xl sm:hover:border-blue-100 transition-all duration-300">
-            <div className="w-14 h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center text-3xl mb-6">
-              📦
+            <div className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mb-6">
+              <Package className="w-7 h-7" />
             </div>
             <h3 className="text-xl font-extrabold text-gray-900 mb-3">Estoque Sem Erro</h3>
-            <p className="text-gray-500 font-medium">
-              Controle de inventário visual. Saiba exatamente o que vender, quando repor e acompanhe seu capital imobilizado de forma automática.
+            <p className="text-gray-500 font-medium leading-relaxed">
+              Controle de inventário visual com baixa automática no PDV. Saiba exatamente o que repor e acompanhe seu capital imobilizado.
             </p>
           </div>
-          <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 sm:hover:shadow-xl sm:hover:border-green-100 transition-all duration-300">
-            <div className="w-14 h-14 bg-green-50 text-green-600 rounded-xl flex items-center justify-center text-3xl mb-6">
-              📈
+          <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 sm:hover:shadow-xl sm:hover:border-emerald-100 transition-all duration-300">
+            <div className="w-14 h-14 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center mb-6">
+              <TrendingUp className="w-7 h-7" />
             </div>
             <h3 className="text-xl font-extrabold text-gray-900 mb-3">Painel Financeiro</h3>
-            <p className="text-gray-500 font-medium">
-              Dê adeus às planilhas manuais. Acompanhe entradas, despesas e descubra o seu Lucro Líquido real a cada final de mês em uma tela só.
+            <p className="text-gray-500 font-medium leading-relaxed">
+              Dê adeus às planilhas manuais. Acompanhe entradas, despesas e descubra o seu Lucro Líquido real a cada mês em uma única tela.
             </p>
           </div>
-          <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 sm:hover:shadow-xl sm:hover:border-yellow-100 transition-all duration-300">
-            <div className="w-14 h-14 bg-yellow-50 text-yellow-600 rounded-xl flex items-center justify-center text-3xl mb-6">
-              📝
+          <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 sm:hover:shadow-xl sm:hover:border-amber-100 transition-all duration-300">
+            <div className="w-14 h-14 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mb-6">
+              <FileText className="w-7 h-7" />
             </div>
             <h3 className="text-xl font-extrabold text-gray-900 mb-3">Motor de Fiado</h3>
-            <p className="text-gray-500 font-medium">
-              Crie carnês profissionais com QRCode PIX em 3 cliques. Controle parcelas atrasadas e saiba exatamente quanto dinheiro está na rua.
+            <p className="text-gray-500 font-medium leading-relaxed">
+              Crie carnês prontos para impressão com QR Code PIX. Controle parcelas atrasadas e cobre clientes pelo WhatsApp com 1 clique.
             </p>
           </div>
         </div>
@@ -184,19 +197,19 @@ export default function Home() {
               <p className="text-gray-500 text-sm mb-6 font-medium">
                 Ideal para testar sem compromisso de longo prazo.
               </p>
-              <div className="mb-6">
+              <div className="mb-6 tabular-nums">
                 <span className="text-4xl font-black text-gray-900">R$ 35</span>
                 <span className="text-gray-500 font-bold">/mês</span>
               </div>
               <ul className="text-left space-y-4 mb-8 flex-1">
-                <li className="flex items-center text-gray-700 font-medium text-sm">
-                  <span className="text-green-500 mr-2 font-bold">✓</span> Acesso completo ao sistema
+                <li className="flex items-center gap-2.5 text-gray-700 font-medium text-sm">
+                  <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" /> Acesso completo ao sistema
                 </li>
-                <li className="flex items-center text-gray-700 font-medium text-sm">
-                  <span className="text-green-500 mr-2 font-bold">✓</span> Suporte via WhatsApp
+                <li className="flex items-center gap-2.5 text-gray-700 font-medium text-sm">
+                  <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" /> Suporte via WhatsApp
                 </li>
-                <li className="flex items-center text-gray-700 font-medium text-sm">
-                  <span className="text-green-500 mr-2 font-bold">✓</span> Gerador de Carnês com PIX
+                <li className="flex items-center gap-2.5 text-gray-700 font-medium text-sm">
+                  <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" /> Gerador de Carnês com PIX
                 </li>
               </ul>
               <button
@@ -209,29 +222,32 @@ export default function Home() {
             </div>
 
             <div className="bg-gray-900 rounded-3xl p-8 border border-gray-900 shadow-2xl flex flex-col relative transform md:-translate-y-4">
-              <div className="absolute top-0 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-blue-500 text-white px-4 py-1 rounded-full text-xs font-black uppercase tracking-wider">
+              <div className="absolute top-0 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-blue-600 text-white px-4 py-1 rounded-full text-xs font-black uppercase tracking-wider whitespace-nowrap">
                 Melhor Custo-Benefício
               </div>
               <h3 className="text-xl font-bold text-white mb-2">Anual</h3>
               <p className="text-gray-400 text-sm mb-6 font-medium">
                 A economia máxima para focar em crescer seu negócio.
               </p>
-              <div className="mb-2">
+              <div className="mb-2 tabular-nums">
                 <span className="text-4xl font-black text-white">R$ 28</span>
                 <span className="text-gray-400 font-bold">/mês</span>
               </div>
-              <p className="text-[11px] text-gray-400 mb-6 font-bold uppercase tracking-wider">
+              <p className="text-[11px] text-gray-400 mb-6 font-bold uppercase tracking-wider tabular-nums">
                 Faturado em 1x de R$ 336,00
               </p>
               <ul className="text-left space-y-4 mb-8 flex-1">
-                <li className="flex items-center text-gray-300 font-medium text-sm">
-                  <span className="text-blue-400 mr-2 font-bold">✓</span> Tudo do plano mensal
+                <li className="flex items-center gap-2.5 text-gray-300 font-medium text-sm">
+                  <Check className="w-4 h-4 text-blue-400 flex-shrink-0" /> Tudo do plano mensal
                 </li>
-                <li className="flex items-center text-gray-300 font-medium text-sm">
-                  <span className="text-blue-400 mr-2 font-bold">✓</span> <strong>Economia de 20% ao ano</strong>
+                <li className="flex items-center gap-2.5 text-gray-300 font-medium text-sm">
+                  <Check className="w-4 h-4 text-blue-400 flex-shrink-0" />
+                  <span>
+                    <strong>Economia de 20% ao ano</strong>
+                  </span>
                 </li>
-                <li className="flex items-center text-gray-300 font-medium text-sm">
-                  <span className="text-blue-400 mr-2 font-bold">✓</span> Suporte Prioritário
+                <li className="flex items-center gap-2.5 text-gray-300 font-medium text-sm">
+                  <Check className="w-4 h-4 text-blue-400 flex-shrink-0" /> Suporte Prioritário
                 </li>
               </ul>
               <button
@@ -248,22 +264,25 @@ export default function Home() {
               <p className="text-gray-500 text-sm mb-6 font-medium">
                 Equilíbrio perfeito entre economia e previsibilidade.
               </p>
-              <div className="mb-2">
+              <div className="mb-2 tabular-nums">
                 <span className="text-4xl font-black text-gray-900">R$ 32</span>
                 <span className="text-gray-500 font-bold">/mês</span>
               </div>
-              <p className="text-[11px] text-gray-500 mb-6 font-bold uppercase tracking-wider">
+              <p className="text-[11px] text-gray-500 mb-6 font-bold uppercase tracking-wider tabular-nums">
                 Faturado em 1x de R$ 96,00
               </p>
               <ul className="text-left space-y-4 mb-8 flex-1">
-                <li className="flex items-center text-gray-700 font-medium text-sm">
-                  <span className="text-green-500 mr-2 font-bold">✓</span> Acesso completo ao sistema
+                <li className="flex items-center gap-2.5 text-gray-700 font-medium text-sm">
+                  <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" /> Acesso completo ao sistema
                 </li>
-                <li className="flex items-center text-gray-700 font-medium text-sm">
-                  <span className="text-green-500 mr-2 font-bold">✓</span> <strong>Economia de 10%</strong>
+                <li className="flex items-center gap-2.5 text-gray-700 font-medium text-sm">
+                  <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                  <span>
+                    <strong>Economia de 10%</strong>
+                  </span>
                 </li>
-                <li className="flex items-center text-gray-700 font-medium text-sm">
-                  <span className="text-green-500 mr-2 font-bold">✓</span> Suporte via WhatsApp
+                <li className="flex items-center gap-2.5 text-gray-700 font-medium text-sm">
+                  <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" /> Suporte via WhatsApp
                 </li>
               </ul>
               <button
@@ -282,14 +301,12 @@ export default function Home() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-12 mb-12">
             <div className="lg:col-span-2">
-              <span className="text-white text-2xl font-black tracking-tight flex items-center gap-2 justify-center sm:justify-start mb-4">
-                <div className="bg-gradient-to-br from-blue-500 to-indigo-600 p-1.5 rounded-lg shadow-inner flex items-center justify-center">
-                  <span className="text-lg leading-none">🛒</span>
-                </div>
+              <span className="text-white text-2xl font-black tracking-tight flex items-center gap-3 justify-center sm:justify-start mb-4">
+                <img src="/icon.svg" alt="GIRO" className="w-9 h-9 rounded-xl shadow-sm" />
                 GIRO - Sistema de Gestão
               </span>
               <p className="text-gray-400 text-sm font-medium leading-relaxed max-w-xs mx-auto sm:mx-0">
-                Ajudando pequenos empreendedores a organizar as contas, acabar com a calotagem no fiado e profissionalizar a gestão da loja de forma simples e rápida.
+                Ajudando pequenos empreendedores a organizar as contas, reduzir a inadimplência no fiado e profissionalizar a gestão da loja de forma simples e rápida.
               </p>
             </div>
 
@@ -304,7 +321,7 @@ export default function Home() {
                       rel="noopener noreferrer"
                       className="text-gray-400 hover:text-blue-400 transition-colors text-sm font-medium flex items-center justify-center sm:justify-start gap-2"
                     >
-                      💬 WhatsApp Suporte
+                      <MessageCircle className="w-4 h-4" /> WhatsApp Suporte
                     </a>
                   </li>
                 )}
@@ -314,7 +331,7 @@ export default function Home() {
                       href={`mailto:${emailSuporte}`}
                       className="text-gray-400 hover:text-blue-400 transition-colors text-sm font-medium flex items-center justify-center sm:justify-start gap-2"
                     >
-                      📧 {emailSuporte}
+                      <Mail className="w-4 h-4" /> {emailSuporte}
                     </a>
                   </li>
                 )}
@@ -326,7 +343,7 @@ export default function Home() {
                       rel="noopener noreferrer"
                       className="text-gray-400 hover:text-blue-400 transition-colors text-sm font-medium flex items-center justify-center sm:justify-start gap-2"
                     >
-                      📱 Instagram Oficial
+                      <Globe className="w-4 h-4" /> Instagram Oficial
                     </a>
                   </li>
                 )}
@@ -358,8 +375,9 @@ export default function Home() {
             <p className="text-gray-500 text-xs font-bold">
               © {new Date().getFullYear()} GIRO ERP. Todos os direitos reservados.
             </p>
-            <p className="text-gray-600 text-xs font-bold flex items-center gap-1">
-              Desenvolvido com segurança Google Cloud ☁️
+            <p className="text-gray-500 text-xs font-bold flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-blue-500" />
+              Integrado com segurança ao Google Drive
             </p>
           </div>
         </div>
@@ -367,31 +385,40 @@ export default function Home() {
 
       {/* MODAL 1: ACEITE DOS TERMOS */}
       {mostrarTermosLogin && (
-        <div className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-fade-in-down border border-gray-100">
-            <div className="p-6 sm:p-8 border-b border-gray-100 bg-white">
-              <h2 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">Login e Privacidade</h2>
-              <p className="text-gray-500 text-sm sm:text-base font-medium mt-2">
-                Como este sistema gerencia os dados da sua loja.
-              </p>
+        <div
+          className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          onClick={() => setMostrarTermosLogin(false)}
+        >
+          <div
+            className="bg-white w-full max-w-lg rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-fade-in-down border border-gray-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-6 sm:p-8 border-b border-gray-100 bg-white flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">Login e Privacidade</h2>
+                <p className="text-gray-500 text-sm sm:text-base font-medium mt-1">
+                  Como este sistema gerencia os dados da sua loja.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMostrarTermosLogin(false)}
+                aria-label="Fechar"
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
             <div className="p-6 sm:p-8 overflow-y-auto bg-gray-50/50 flex-1 space-y-5 text-sm sm:text-base text-gray-600 font-medium">
               <div className="flex gap-4 items-start">
                 <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 flex-shrink-0 mt-1">
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2"
-                      d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                    />
-                  </svg>
+                  <Lock className="w-5 h-5" />
                 </div>
                 <div>
                   <h4 className="font-extrabold text-gray-900 text-base mb-1">Seus dados são 100% seus</h4>
                   <p>
-                    O aplicativo não possui um banco de dados central. As informações de vendas e estoque são gravadas{' '}
+                    As informações de vendas, clientes e estoque são gravadas{' '}
                     <strong>exclusivamente na sua própria conta do Google Drive</strong>, em formato de planilha. Ao prosseguir, você concorda com nossos{' '}
                     <Link to="/termos" target="_blank" className="text-blue-600 hover:underline font-bold">
                       Termos de Serviço
@@ -425,7 +452,7 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={() => setMostrarTermosLogin(false)}
-                  className="w-full sm:w-auto px-6 py-3.5 text-gray-500 font-bold text-sm hover:bg-gray-100 rounded-xl transition-colors"
+                  className="w-full sm:w-auto px-6 py-3.5 text-gray-500 font-bold text-sm hover:bg-gray-100 rounded-xl transition-colors cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -452,18 +479,22 @@ export default function Home() {
 
       {/* MODAL 2: TELA DE PAGAMENTO */}
       {mostrarModalPagamento && (
-        <div className="fixed inset-0 bg-gray-900/90 backdrop-blur-md flex items-center justify-center z-50 p-4">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-fade-in-down border border-gray-100">
+        <div
+          className="fixed inset-0 bg-gray-900/90 backdrop-blur-md flex items-center justify-center z-50 p-4"
+          onClick={() => setMostrarModalPagamento(false)}
+        >
+          <div
+            className="bg-white w-full max-w-md rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-fade-in-down border border-gray-100"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="p-6 text-center bg-gray-900 relative">
               <button
                 type="button"
                 onClick={() => setMostrarModalPagamento(false)}
                 aria-label="Fechar modal de pagamento"
-                className="absolute top-4 right-4 text-gray-400 hover:text-white"
+                className="absolute top-4 right-4 text-gray-400 hover:text-white cursor-pointer"
               >
-                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                </svg>
+                <X className="w-6 h-6" />
               </button>
               <h2 className="text-2xl font-black text-white">Finalizar Assinatura</h2>
               <p className="text-gray-400 text-sm font-medium mt-1">Plano {planoEscolhido.nome}</p>
@@ -474,7 +505,7 @@ export default function Home() {
                 <span className="text-sm font-bold text-gray-500 uppercase tracking-widest block mb-1">
                   Total a pagar
                 </span>
-                <span className="text-5xl font-black text-gray-900">R$ {planoEscolhido.valor}</span>
+                <span className="text-5xl font-black text-gray-900 tabular-nums">R$ {planoEscolhido.valor}</span>
               </div>
 
               <div className="bg-gray-50 p-4 rounded-2xl border-2 border-dashed border-gray-200 mb-6 flex flex-col items-center justify-center relative group">
@@ -496,7 +527,7 @@ export default function Home() {
                   rel="noopener noreferrer"
                   className="w-full py-4 text-white bg-[#00D77D] hover:bg-[#00c270] font-black text-base rounded-xl transition-all shadow-lg flex items-center justify-center gap-2"
                 >
-                  💳 Pagar no Cartão / Pix
+                  <CreditCard className="w-5 h-5" /> Pagar no Cartão / Pix
                 </a>
 
                 <button
@@ -521,12 +552,10 @@ export default function Home() {
       {/* TELA DE CARREGAMENTO */}
       {autenticando && (
         <div className="fixed inset-0 bg-gray-900/95 backdrop-blur-md flex flex-col items-center justify-center z-[9999] transition-opacity duration-300">
-          <div className="relative flex items-center justify-center mb-8">
-            <div className="absolute inset-0 w-24 h-24 border-4 border-gray-800 rounded-full"></div>
-            <div className="absolute inset-0 w-24 h-24 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-            <div className="bg-gray-800 p-4 rounded-full shadow-inner z-10 flex items-center justify-center">
-              <span className="text-3xl leading-none">🛒</span>
-            </div>
+          <div className="relative flex items-center justify-center mb-8 w-24 h-24">
+            <div className="absolute inset-0 border-4 border-gray-800 rounded-full"></div>
+            <div className="absolute inset-0 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+            <img src="/icon.svg" alt="GIRO" className="w-12 h-12 rounded-xl z-10 shadow-md" />
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-white mb-3 tracking-tight animate-pulse">
             Construindo seu ambiente...
