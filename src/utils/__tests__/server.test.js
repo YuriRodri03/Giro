@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { app, formatarDataISOBr } from '../../../server.js';
+import { app, formatarDataISOBr, sanitizarVersaoTermos } from '../../../server.js';
 
 let server;
 let baseUrl;
@@ -61,5 +61,14 @@ describe('server.js segurança e rotas', () => {
     // 2026-08-15T01:30:00Z corresponde a 2026-08-14 22:30 em São Paulo (UTC-3)
     const dataUtc = new Date('2026-08-15T01:30:00.000Z');
     expect(formatarDataISOBr(dataUtc)).toBe('2026-08-14');
+  });
+
+  it('sanitiza corretamente a versão de aceite dos termos', () => {
+    expect(sanitizarVersaoTermos('2026-12-31')).toBe('2026-12-31');
+    expect(sanitizarVersaoTermos(' v1.2 ')).toBe('v1.2');
+    expect(sanitizarVersaoTermos('')).toBeNull();
+    expect(sanitizarVersaoTermos('DROP TABLE assinaturas;')).toBeNull();
+    expect(sanitizarVersaoTermos('a'.repeat(40))).toBeNull();
+    expect(sanitizarVersaoTermos(null)).toBeNull();
   });
 });

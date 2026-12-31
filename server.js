@@ -82,6 +82,33 @@ const ehAdminPorEnv = (email) => obterEmailsAdminEnv().includes(email);
 const STATUS_VALIDOS = new Set(['ativo', 'inativo', 'vencido']);
 const PLANOS_VALIDOS = new Set(['Dono', 'Teste 30 Dias', 'Teste', 'Mensal', 'Trimestral', 'Anual', 'Nenhum']);
 const REGEX_DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+const REGEX_VERSAO_TERMOS = /^[a-zA-Z0-9._-]{1,32}$/;
+
+export const sanitizarVersaoTermos = (valor) => {
+  if (typeof valor !== 'string') return null;
+  const limpo = valor.trim();
+  return REGEX_VERSAO_TERMOS.test(limpo) ? limpo : null;
+};
+
+let colunasTermosVerificadas = false;
+const garantirColunasTermos = async (db) => {
+  if (colunasTermosVerificadas) return;
+  const alteracoes = [
+    'ALTER TABLE assinaturas ADD COLUMN termos_aceitos_em TEXT',
+    'ALTER TABLE assinaturas ADD COLUMN versao_termos TEXT',
+  ];
+  for (const sql of alteracoes) {
+    try {
+      await db.execute(sql);
+    } catch (erro) {
+      const msg = String(erro?.message || '').toLowerCase();
+      if (!msg.includes('duplicate column')) {
+        console.warn('Aviso ao verificar colunas de termos:', erro?.message || erro);
+      }
+    }
+  }
+  colunasTermosVerificadas = true;
+};
 
 // ============================================================================
 // AUTENTICAÇÃO GOOGLE (VALIDAÇÃO REAL DO ACCESS TOKEN)
@@ -177,6 +204,8 @@ app.get('/api/health', (_req, res) => {
 app.post('/api/auth/status', autenticarGoogle, async (req, res) => {
   const emailAtual = req.usuarioEmail;
   const ehAdmin = ehAdminPorEnv(emailAtual);
+  const versaoTermos = sanitizarVersaoTermos(req.body?.versaoTermos);
+  const agoraISO = new Date().toISOString();
 
   const hoje = new Date();
   const hojeFormatado = formatarDataISOBr(hoje);
@@ -186,6 +215,7 @@ app.post('/api/auth/status', autenticarGoogle, async (req, res) => {
 
   try {
     const db = getDb();
+    await garantirColunasTermos(db);
 
     if (ehAdmin) {
       await db.execute({
@@ -204,13 +234,15 @@ app.post('/api/auth/status', autenticarGoogle, async (req, res) => {
     // 1. CLIENTE NOVO: GANHA O TESTE DE 30 DIAS AUTOMÁTICO
     if (!usuario) {
       await db.execute({
-        sql: 'INSERT INTO assinaturas (email, plano, status_pagamento, data_vencimento, is_admin) VALUES (?, ?, ?, ?, ?)',
+        sql: 'INSERT INTO assinaturas (email, plano, status_pagamento, data_vencimento, is_admin, termos_aceitos_em, versao_termos) VALUES (?, ?, ?, ?, ?, ?, ?)',
         args: [
           emailAtual,
           ehAdmin ? 'Dono' : 'Teste 30 Dias',
           'ativo',
           ehAdmin ? '2099-12-31' : vencimentoTesteFormatado,
           ehAdmin,
+          versaoTermos ? agoraISO : null,
+          versaoTermos,
         ],
       });
 
@@ -221,6 +253,14 @@ app.post('/api/auth/status', autenticarGoogle, async (req, res) => {
         plano: ehAdmin ? 'Dono' : 'Teste 30 Dias',
         is_admin: ehAdmin,
         mensagem: 'Teste de 30 dias iniciado!',
+      });
+    }
+
+    // Registra/atualiza aceite de termos se enviado explicitamente e ainda não gravado nessa versão
+    if (versaoTermos && usuario.versao_termos !== versaoTermos) {
+      await db.execute({
+        sql: 'UPDATE assinaturas SET termos_aceitos_em = ?, versao_termos = ? WHERE email = ?',
+        args: [agoraISO, versaoTermos, emailAtual],
       });
     }
 

@@ -20,6 +20,15 @@ import { AppContext } from '../utils/AppContext';
 import { useGoogleAuth } from '../hooks/useGoogleAuth';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { API_URL, INFINITEPAY_HANDLE } from '../config/api';
+import {
+  DOCUMENTO_LEGAL,
+  EMAIL_SUPORTE,
+  INSTAGRAM_URL,
+  PRAZO_LIBERACAO_PAGAMENTO,
+  RESPONSAVEL_LEGAL,
+  VERSAO_TERMOS,
+  WHATSAPP_SUPORTE,
+} from '../config/legal';
 import AlertaFlutuante from '../components/AlertaFlutuante';
 import QrCodeImage from '../components/QrCodeImage';
 
@@ -47,6 +56,7 @@ export default function Home() {
   useEscapeKey(mostrarModalPagamento, () => setMostrarModalPagamento(false));
 
   const { fazerLogin, autenticando } = useGoogleAuth({
+    versaoTermos: VERSAO_TERMOS,
     onAviso: mostrarAlerta,
     onTesteIniciado: () =>
       mostrarAlerta(
@@ -89,9 +99,12 @@ export default function Home() {
   };
 
   const linkInfinitePay = `https://pay.infinitepay.io/${INFINITEPAY_HANDLE}/${planoEscolhido.valor}`;
-  const whatsappSuporte = import.meta.env.VITE_WHATSAPP_SUPORTE || '';
-  const emailSuporte = import.meta.env.VITE_EMAIL_SUPORTE || '';
-  const instagramUrl = import.meta.env.VITE_INSTAGRAM_URL || '';
+  const whatsappLimpo = WHATSAPP_SUPORTE.replace(/\D/g, '');
+  const linkComprovanteWhatsapp = whatsappLimpo
+    ? `https://wa.me/${whatsappLimpo}?text=${encodeURIComponent(
+        `Olá! Acabei de realizar o pagamento do plano ${planoEscolhido.nome} (R$ ${planoEscolhido.valor}) do GIRO. Meu e-mail Google de acesso é: `
+      )}`
+    : '';
 
   return (
     <div className="relative bg-gray-50 overflow-x-clip font-sans min-h-dvh w-full flex flex-col items-center">
@@ -292,6 +305,12 @@ export default function Home() {
               </button>
             </div>
           </div>
+
+          <p className="mt-10 text-xs sm:text-sm text-gray-500 font-medium max-w-2xl mx-auto leading-relaxed">
+            Planos pré-pagos <strong>sem renovação automática surpresa</strong>. Direito de arrependimento garantido em
+            até 7 dias corridos (Art. 49 do CDC). O GIRO é um sistema de controle gerencial interno e{' '}
+            <strong>não emite notas fiscais (NF-e/NFC-e)</strong>.
+          </p>
         </div>
       </div>
 
@@ -304,17 +323,22 @@ export default function Home() {
                 GIRO - Sistema de Gestão
               </span>
               <p className="text-gray-400 text-sm font-medium leading-relaxed max-w-xs mx-auto sm:mx-0">
-                Ajudando pequenos empreendedores a organizar as contas, reduzir a inadimplência no fiado e profissionalizar a gestão da loja de forma simples e rápida.
+                Ajudando pequenos empreendedores a organizar as contas, reduzir a inadimplência no fiado e profissionalizar a gestão interna da loja de forma simples e rápida.
               </p>
+              {(RESPONSAVEL_LEGAL || DOCUMENTO_LEGAL) && (
+                <p className="text-gray-500 text-xs font-semibold mt-4">
+                  {[RESPONSAVEL_LEGAL, DOCUMENTO_LEGAL].filter(Boolean).join(' • ')}
+                </p>
+              )}
             </div>
 
             <div>
               <h4 className="text-white font-bold mb-4 uppercase tracking-wider text-sm">Fale Conosco</h4>
               <ul className="space-y-3">
-                {whatsappSuporte && (
+                {whatsappLimpo && (
                   <li>
                     <a
-                      href={`https://wa.me/${whatsappSuporte.replace(/\D/g, '')}`}
+                      href={`https://wa.me/${whatsappLimpo}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-gray-400 hover:text-blue-400 transition-colors text-sm font-medium flex items-center justify-center sm:justify-start gap-2"
@@ -323,20 +347,20 @@ export default function Home() {
                     </a>
                   </li>
                 )}
-                {emailSuporte && (
+                {EMAIL_SUPORTE && (
                   <li>
                     <a
-                      href={`mailto:${emailSuporte}`}
+                      href={`mailto:${EMAIL_SUPORTE}`}
                       className="text-gray-400 hover:text-blue-400 transition-colors text-sm font-medium flex items-center justify-center sm:justify-start gap-2"
                     >
-                      <Mail className="w-4 h-4" /> {emailSuporte}
+                      <Mail className="w-4 h-4" /> {EMAIL_SUPORTE}
                     </a>
                   </li>
                 )}
-                {instagramUrl && (
+                {INSTAGRAM_URL && (
                   <li>
                     <a
-                      href={instagramUrl}
+                      href={INSTAGRAM_URL}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-gray-400 hover:text-blue-400 transition-colors text-sm font-medium flex items-center justify-center sm:justify-start gap-2"
@@ -345,7 +369,7 @@ export default function Home() {
                     </a>
                   </li>
                 )}
-                {!whatsappSuporte && !emailSuporte && !instagramUrl && (
+                {!whatsappLimpo && !EMAIL_SUPORTE && !INSTAGRAM_URL && (
                   <li className="text-gray-400 text-sm font-medium">
                     Atendimento humano via canais oficiais GIRO.
                   </li>
@@ -371,7 +395,7 @@ export default function Home() {
           </div>
           <div className="border-t border-gray-800 pt-8 flex flex-col md:flex-row justify-between items-center gap-4">
             <p className="text-gray-500 text-xs font-bold">
-              © {new Date().getFullYear()} GIRO ERP. Todos os direitos reservados.
+              © {new Date().getFullYear()} GIRO — Sistema de Gestão Interna. Todos os direitos reservados.
             </p>
             <p className="text-gray-500 text-xs font-bold flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-blue-500" />
@@ -518,6 +542,17 @@ export default function Home() {
                 </p>
               </div>
 
+              <div className="bg-blue-50 border border-blue-100 rounded-xl p-3.5 mb-5 w-full text-left text-xs text-blue-900 space-y-1">
+                <p className="font-bold">Como funciona a liberação:</p>
+                <p>
+                  Após o pagamento, envie o comprovante informando o <strong>e-mail da sua conta Google</strong>. A
+                  liberação acontece em <strong>{PRAZO_LIBERACAO_PAGAMENTO}</strong>.
+                </p>
+                <p className="text-blue-700 font-semibold">
+                  Pré-pago sem renovação automática · Garantia de 7 dias (Art. 49 do CDC).
+                </p>
+              </div>
+
               <div className="w-full space-y-3">
                 <a
                   href={linkInfinitePay}
@@ -528,12 +563,23 @@ export default function Home() {
                   <CreditCard className="w-5 h-5" /> Pagar no Cartão / Pix
                 </a>
 
+                {linkComprovanteWhatsapp && (
+                  <a
+                    href={linkComprovanteWhatsapp}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 font-bold text-sm rounded-xl transition-all flex items-center justify-center gap-2"
+                  >
+                    <MessageCircle className="w-4 h-4" /> Enviar comprovante no WhatsApp
+                  </a>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {
                     setMostrarModalPagamento(false);
                     mostrarAlerta(
-                      'Aguarde nossa equipe confirmar o pagamento. Assim que liberado, clique em Entrar no topo do site!',
+                      `Recebemos seu aviso! Após a confirmação do comprovante, liberaremos seu acesso em ${PRAZO_LIBERACAO_PAGAMENTO}.`,
                       'sucesso'
                     );
                   }}

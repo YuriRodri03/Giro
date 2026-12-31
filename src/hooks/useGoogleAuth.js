@@ -10,6 +10,7 @@ export function useGoogleAuth({
   onContaBloqueada,
   onAviso,
   onTesteIniciado,
+  versaoTermos,
 } = {}) {
   const {
     setTokenGoogle,
@@ -55,6 +56,7 @@ export function useGoogleAuth({
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
+          body: JSON.stringify(versaoTermos ? { versaoTermos } : {}),
         });
 
         if (!resBackend.ok) {
