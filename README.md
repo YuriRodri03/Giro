@@ -1,16 +1,55 @@
-# React + Vite
+# GIRO — Sistema de Gestão (ERP)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Aplicativo web (PWA) de gestão financeira, controle de estoque, PDV, clientes, despesas e crediário com carnê PIX, utilizando o **Google Sheets** do próprio lojista como base de dados descentralizada e um backend leve em **Express + Turso (libSQL)** para controle de assinaturas.
 
-Currently, two official plugins are available:
+## Stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Frontend:** React 19, Vite, Tailwind CSS v4, React Router, Recharts, `@react-oauth/google`, `qrcode`
+- **Backend:** Node.js, Express 5, `@libsql/client` (Turso)
+- **Armazenamento da loja:** Google Drive API v3 + Google Sheets API v4
+- **Testes e Lint:** Vitest + Oxlint
 
-## React Compiler
+## Configuração Local
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+1. Instale as dependências:
+   ```bash
+   npm install
+   ```
 
-## Expanding the Oxlint configuration
+2. Crie o arquivo `.env` com base no `.env.example`:
+   ```bash
+   cp .env.example .env
+   ```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+3. Schema da tabela `assinaturas` no Turso (SQLite/libSQL):
+   ```sql
+   CREATE TABLE IF NOT EXISTS assinaturas (
+     email TEXT PRIMARY KEY,
+     plano TEXT,
+     status_pagamento TEXT NOT NULL DEFAULT 'ativo',
+     data_vencimento TEXT,
+     is_admin BOOLEAN NOT NULL DEFAULT 0
+   );
+   ```
+
+4. Execute o frontend e o backend em terminais separados:
+   ```bash
+   npm run dev
+   npm start
+   ```
+
+## Scripts Disponíveis
+
+| Script | Descrição |
+| --- | --- |
+| `npm run dev` | Inicia o servidor de desenvolvimento Vite |
+| `npm run build` | Gera o build de produção do frontend |
+| `npm run preview` | Pré-visualiza o build de produção |
+| `npm start` | Inicia a API Express (`server.js`) |
+| `npm test` | Executa a suíte de testes unitários (Vitest) |
+| `npm run lint` | Executa análise estática com Oxlint |
+
+## Segurança em Produção
+
+- Todas as rotas da API (`/api/auth/status` e `/api/admin/*`) validam o token OAuth do Google enviado em `Authorization: Bearer <token>`.
+- Defina `ADMIN_EMAIL` e `ALLOWED_ORIGINS` nas variáveis de ambiente do servidor (ex.: Render) para restringir privilégios administrativos e CORS.

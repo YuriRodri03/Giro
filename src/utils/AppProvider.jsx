@@ -1,185 +1,269 @@
 // src/utils/AppProvider.jsx
-import { createContext, useState, useEffect } from 'react';
-import { lerAba, buscarPlanilhaExistente } from '../services/googleSheets';
-
-export const AppContext = createContext();
-
-// Função auxiliar ultra-segura para converter qualquer dado numérico/moeda do Sheets em número real
-const limparNumero = (val) => {
-  if (typeof val === 'number') return isNaN(val) ? 0 : val;
-  if (!val) return 0;
-  let str = String(val).replace(/[R$\s]/g, '').trim();
-  if (str.includes(',') && str.includes('.')) {
-    str = str.replace(/\./g, '').replace(',', '.'); // Ex: 1.250,50 -> 1250.50
-  } else if (str.includes(',')) {
-    str = str.replace(',', '.'); // Ex: 15,50 -> 15.50
-  }
-  const num = Number(str);
-  return isNaN(num) ? 0 : num;
-};
+import { useState, useEffect, useCallback } from 'react';
+import { googleLogout } from '@react-oauth/google';
+import {
+  lerAba,
+  buscarPlanilhaExistente,
+  ehLinhaCabecalho,
+  EVENTO_SESSAO_EXPIRADA,
+} from '../services/googleSheets';
+import { limparNumero } from './formatters';
+import { API_URL } from '../config/api';
+import { AppContext } from './AppContext';
 
 export function AppProvider({ children }) {
   const [tokenGoogle, setTokenGoogle] = useState(() => localStorage.getItem('tokenGoogle') || null);
   const [idPlanilha, setIdPlanilha] = useState(() => localStorage.getItem('idPlanilha') || null);
   const [nomeLoja, setNomeLoja] = useState(() => localStorage.getItem('nomeLoja') || 'Minha Loja');
-
-  // Estado para saber se o e-mail logado é do dono do SaaS
   const [isAdmin, setIsAdmin] = useState(() => localStorage.getItem('isAdmin') === 'true');
+  const [planoAtual, setPlanoAtual] = useState(() => localStorage.getItem('planoAtual') || '');
 
-  // Estado opcional para saber se ainda está buscando a planilha/dados no Drive
   const [carregandoDados, setCarregandoDados] = useState(false);
+  const [erroSincronizacao, setErroSincronizacao] = useState(null);
+  const [sessaoExpirada, setSessaoExpirada] = useState(false);
+  const [planilhaVerificada, setPlanilhaVerificada] = useState(() => Boolean(localStorage.getItem('idPlanilha')));
 
   const [produtos, setProdutos] = useState([]);
   const [vendas, setVendas] = useState([]);
   const [clientes, setClientes] = useState([]);
   const [despesas, setDespesas] = useState([]);
 
-  // =========================================================================
-  // SINCRONIZAÇÃO AUTOMÁTICA DO GOOGLE SHEETS + RECUPERAÇÃO DE PLANILHA
-  // =========================================================================
+  const limparSessao = useCallback((foiExpiracao = false) => {
+    try {
+      googleLogout();
+    } catch {
+      // Ignora erro caso SDK ainda não tenha inicializado
+    }
+    localStorage.removeItem('tokenGoogle');
+    localStorage.removeItem('idPlanilha');
+    localStorage.removeItem('nomeLoja');
+    localStorage.removeItem('isAdmin');
+    localStorage.removeItem('planoAtual');
+
+    setTokenGoogle(null);
+    setIdPlanilha(null);
+    setNomeLoja('Minha Loja');
+    setIsAdmin(false);
+    setPlanoAtual('');
+    setProdutos([]);
+    setVendas([]);
+    setClientes([]);
+    setDespesas([]);
+    setErroSincronizacao(null);
+    setPlanilhaVerificada(false);
+    setSessaoExpirada(foiExpiracao);
+  }, []);
+
+  // Escuta expiração do token Google (HTTP 401) vinda de qualquer operação no Drive/Sheets
   useEffect(() => {
-    // 1. Se deslogou (sem token), limpa todos os dados da memória
+    const handleSessaoExpirada = () => {
+      limparSessao(true);
+    };
+    window.addEventListener(EVENTO_SESSAO_EXPIRADA, handleSessaoExpirada);
+    return () => window.removeEventListener(EVENTO_SESSAO_EXPIRADA, handleSessaoExpirada);
+  }, [limparSessao]);
+
+  // Revalida status da assinatura e permissão admin com o backend ao carregar sessão salva
+  useEffect(() => {
+    if (!tokenGoogle) return;
+
+    let cancelado = false;
+    const validarAssinaturaBackend = async () => {
+      try {
+        const res = await fetch(`${API_URL}/api/auth/status`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${tokenGoogle}`,
+          },
+        });
+
+        if (cancelado) return;
+
+        if (res.status === 401) {
+          limparSessao(true);
+          return;
+        }
+
+        if (!res.ok) return;
+
+        const dados = await res.json();
+        const adminConfirmado = Boolean(dados.is_admin);
+        localStorage.setItem('isAdmin', adminConfirmado ? 'true' : 'false');
+        setIsAdmin(adminConfirmado);
+
+        if (dados.plano) {
+          localStorage.setItem('planoAtual', dados.plano);
+          setPlanoAtual(dados.plano);
+        }
+
+        if (!adminConfirmado && dados.status_pagamento !== 'ativo') {
+          limparSessao(false);
+        }
+      } catch (erro) {
+        console.warn('Não foi possível revalidar assinatura agora:', erro);
+      }
+    };
+
+    validarAssinaturaBackend();
+    return () => {
+      cancelado = true;
+    };
+  }, [tokenGoogle, limparSessao]);
+
+  const sincronizarAmbiente = useCallback(async () => {
     if (!tokenGoogle) {
       setProdutos([]);
       setVendas([]);
       setClientes([]);
       setDespesas([]);
-      setIsAdmin(false);
+      setPlanilhaVerificada(false);
       return;
     }
 
-    // 2. Se for Admin, não precisa buscar planilha de loja
-    if (isAdmin || localStorage.getItem('isAdmin') === 'true') {
+    if (isAdmin) {
+      setPlanilhaVerificada(true);
       return;
     }
 
-    const sincronizarAmbiente = async () => {
-      setCarregandoDados(true);
-      try {
-        let planilhaAtualId = idPlanilha || localStorage.getItem('idPlanilha');
+    setCarregandoDados(true);
+    setErroSincronizacao(null);
 
-        // Se tem token mas não tem idPlanilha em mãos, busca no Drive automaticamente!
-        if (!planilhaAtualId) {
-          console.log("ID da planilha ausente. Buscando planilha existente no Google Drive...");
-          const planilhaEncontrada = await buscarPlanilhaExistente(tokenGoogle);
-          
-          if (planilhaEncontrada && planilhaEncontrada.id) {
-            planilhaAtualId = planilhaEncontrada.id;
-            const nomeExtraido = planilhaEncontrada.name.replace('Base de Dados - ', '').trim();
-            
-            localStorage.setItem('idPlanilha', planilhaAtualId);
-            localStorage.setItem('nomeLoja', nomeExtraido);
-            
-            setIdPlanilha(planilhaAtualId);
-            setNomeLoja(nomeExtraido);
-          } else {
-            console.log("Nenhuma planilha encontrada no Drive para este usuário.");
-            setCarregandoDados(false);
-            return; // Realmente é um usuário novo sem loja criada
-          }
-        }
+    try {
+      let planilhaAtualId = idPlanilha || localStorage.getItem('idPlanilha');
 
-        // 3. Com o ID da planilha garantido, baixa as 4 abas simultaneamente
-        console.log("Iniciando download dos dados do Google Drive...");
-        const [linhasEstoque, linhasVendas, linhasClientes, linhasDespesas] = await Promise.all([
-          lerAba(tokenGoogle, planilhaAtualId, 'Estoque'),
-          lerAba(tokenGoogle, planilhaAtualId, 'Vendas'),
-          lerAba(tokenGoogle, planilhaAtualId, 'Clientes'),
-          lerAba(tokenGoogle, planilhaAtualId, 'Despesas')
-        ]);
+      if (!planilhaAtualId) {
+        const planilhaEncontrada = await buscarPlanilhaExistente(tokenGoogle, { propagarErro: true });
 
-        // Processa o Estoque com conversão segura
-        if (linhasEstoque && linhasEstoque.length > 0) {
-          const estoqueFormatado = linhasEstoque.map(linha => ({
-            id: linha[0],
-            dataCadastro: linha[1],
-            nome: linha[2],
-            quantidade: limparNumero(linha[3]),
-            preco: limparNumero(linha[4])
-          }));
-          setProdutos(estoqueFormatado);
+        if (planilhaEncontrada && planilhaEncontrada.id) {
+          planilhaAtualId = planilhaEncontrada.id;
+          const nomeExtraido = planilhaEncontrada.name.replace('Base de Dados - ', '').trim();
+
+          localStorage.setItem('idPlanilha', planilhaAtualId);
+          localStorage.setItem('nomeLoja', nomeExtraido);
+
+          setIdPlanilha(planilhaAtualId);
+          setNomeLoja(nomeExtraido);
+          setPlanilhaVerificada(true);
         } else {
-          setProdutos([]);
+          // Busca funcionou e confirmou que não há planilha criada ainda
+          setPlanilhaVerificada(true);
+          setCarregandoDados(false);
+          return;
         }
-
-        // Processa as Vendas com conversão segura
-        if (linhasVendas && linhasVendas.length > 0) {
-          const vendasFormatadas = linhasVendas.map(linha => ({
-            id: linha[0],
-            data: linha[1],
-            produto: linha[2],
-            quantidade: limparNumero(linha[3]),
-            valorUnitario: limparNumero(linha[4]),
-            total: limparNumero(linha[5]),
-            clienteId: linha[6],
-            formaPagamento: linha[7],
-            parcelasCartao: linha[8],
-            valorEntrada: limparNumero(linha[9]),
-            dataPrimeiraParcela: linha[10],
-            statusPago: linha[11]
-          }));
-          setVendas(vendasFormatadas);
-        } else {
-          setVendas([]);
-        }
-
-        // Processa os Clientes
-        if (linhasClientes && linhasClientes.length > 0) {
-          const clientesFormatados = linhasClientes.map(linha => ({
-            id: linha[0],
-            dataCadastro: linha[1],
-            nome: linha[2],
-            cpf: linha[3],
-            dataNascimento: linha[4],
-            telefone: linha[5],
-            email: linha[6],
-            estado: linha[7],
-            cidade: linha[8],
-            endereco: linha[9]
-          }));
-          setClientes(clientesFormatados);
-        } else {
-          setClientes([]);
-        }
-
-        // Processa as Despesas com conversão segura
-        if (linhasDespesas && linhasDespesas.length > 0) {
-          const despesasFormatadas = linhasDespesas.map(linha => ({
-            id: linha[0],
-            data: linha[1],
-            descricao: linha[2],
-            categoria: linha[3],
-            valor: limparNumero(linha[4]),
-            status: linha[5]
-          }));
-          setDespesas(despesasFormatadas);
-        } else {
-          setDespesas([]);
-        }
-
-        console.log("Sincronização concluída com sucesso!");
-      } catch (error) {
-        console.error("Falha ao sincronizar dados:", error);
-      } finally {
-        setCarregandoDados(false);
+      } else {
+        setPlanilhaVerificada(true);
       }
-    };
 
+      const [linhasEstoque, linhasVendas, linhasClientes, linhasDespesas] = await Promise.all([
+        lerAba(tokenGoogle, planilhaAtualId, 'Estoque', { propagarErro: true }),
+        lerAba(tokenGoogle, planilhaAtualId, 'Vendas', { propagarErro: true }),
+        lerAba(tokenGoogle, planilhaAtualId, 'Clientes', { propagarErro: true }),
+        lerAba(tokenGoogle, planilhaAtualId, 'Despesas', { propagarErro: true }),
+      ]);
+
+      const estoqueFormatado = (linhasEstoque || [])
+        .filter((linha) => !ehLinhaCabecalho(linha))
+        .map((linha) => ({
+          id: String(linha[0]),
+          dataCadastro: linha[1] || '',
+          nome: String(linha[2] ?? ''),
+          quantidade: limparNumero(linha[3]),
+          preco: limparNumero(linha[4]),
+        }));
+      setProdutos(estoqueFormatado);
+
+      const vendasFormatadas = (linhasVendas || [])
+        .filter((linha) => !ehLinhaCabecalho(linha))
+        .map((linha) => ({
+          id: String(linha[0]),
+          data: linha[1] || '',
+          produto: String(linha[2] ?? ''),
+          quantidade: limparNumero(linha[3]),
+          valorUnitario: limparNumero(linha[4]),
+          total: limparNumero(linha[5]),
+          clienteId: linha[6] ? String(linha[6]) : 'AVULSO',
+          formaPagamento: linha[7] || 'Dinheiro',
+          parcelasCartao: linha[8] ?? '-',
+          valorEntrada: limparNumero(linha[9]),
+          dataPrimeiraParcela: linha[10] || '-',
+          statusPago: linha[11] !== undefined && linha[11] !== null ? String(linha[11]) : 'SIM',
+        }));
+      setVendas(vendasFormatadas);
+
+      const clientesFormatados = (linhasClientes || [])
+        .filter((linha) => !ehLinhaCabecalho(linha))
+        .map((linha) => ({
+          id: String(linha[0]),
+          dataCadastro: linha[1] || '',
+          nome: String(linha[2] ?? ''),
+          cpf: linha[3] && linha[3] !== '-' ? String(linha[3]) : '',
+          dataNascimento: linha[4] && linha[4] !== '-' ? String(linha[4]) : '',
+          telefone: linha[5] ? String(linha[5]) : '',
+          email: linha[6] && linha[6] !== '-' ? String(linha[6]) : '',
+          estado: linha[7] ? String(linha[7]) : '',
+          cidade: linha[8] ? String(linha[8]) : '',
+          endereco: linha[9] && linha[9] !== '-' ? String(linha[9]) : '',
+        }));
+      setClientes(clientesFormatados);
+
+      const despesasFormatadas = (linhasDespesas || [])
+        .filter((linha) => !ehLinhaCabecalho(linha))
+        .map((linha) => ({
+          id: String(linha[0]),
+          data: linha[1] || '',
+          descricao: String(linha[2] ?? ''),
+          categoria: linha[3] || 'Outros',
+          valor: limparNumero(linha[4]),
+          status: linha[5] || 'PAGO',
+        }));
+      setDespesas(despesasFormatadas);
+    } catch (error) {
+      console.error('Falha ao sincronizar dados:', error);
+      if (error?.isAuthError) {
+        limparSessao(true);
+      } else {
+        setErroSincronizacao('Não foi possível sincronizar com o Google Drive. Tente atualizar.');
+      }
+    } finally {
+      setCarregandoDados(false);
+    }
+  }, [tokenGoogle, idPlanilha, isAdmin, limparSessao]);
+
+  useEffect(() => {
     sincronizarAmbiente();
-  }, [tokenGoogle, idPlanilha, isAdmin]);
+  }, [sincronizarAmbiente]);
 
   return (
-    <AppContext.Provider value={{ 
-      tokenGoogle, setTokenGoogle, 
-      idPlanilha, setIdPlanilha,
-      nomeLoja, setNomeLoja, 
-      isAdmin, setIsAdmin,
-      carregandoDados,
-      produtos, setProdutos,
-      vendas, setVendas,
-      clientes, setClientes,
-      despesas, setDespesas
-    }}>
+    <AppContext.Provider
+      value={{
+        tokenGoogle,
+        setTokenGoogle,
+        idPlanilha,
+        setIdPlanilha,
+        nomeLoja,
+        setNomeLoja,
+        isAdmin,
+        setIsAdmin,
+        planoAtual,
+        setPlanoAtual,
+        carregandoDados,
+        erroSincronizacao,
+        sessaoExpirada,
+        setSessaoExpirada,
+        planilhaVerificada,
+        recarregarDados: sincronizarAmbiente,
+        limparSessao,
+        produtos,
+        setProdutos,
+        vendas,
+        setVendas,
+        clientes,
+        setClientes,
+        despesas,
+        setDespesas,
+      }}
+    >
       {children}
     </AppContext.Provider>
   );

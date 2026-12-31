@@ -1,62 +1,87 @@
-import { useState, useEffect, useContext } from 'react';
-import { AppContext } from '../utils/AppProvider';
+import { useState, useEffect, useContext, useCallback, useMemo } from 'react';
+import { AppContext } from '../utils/AppContext';
 import { useNavigate } from 'react-router-dom';
 import AlertaFlutuante from '../components/AlertaFlutuante';
+import { API_URL } from '../config/api';
+import { formataDataBrasil } from '../utils/formatters';
 
 export default function Operacoes() {
   const navigate = useNavigate();
-  const { tokenGoogle } = useContext(AppContext);
+  const { tokenGoogle, limparSessao } = useContext(AppContext);
 
   const [usuarios, setUsuarios] = useState([]);
   const [carregando, setCarregando] = useState(true);
-  
-  // Estados para o Modal de Edição
+  const [termoBusca, setTermoBusca] = useState('');
+
   const [editandoUsuario, setEditandoUsuario] = useState(null);
   const [formEdicao, setFormEdicao] = useState({ plano: '', status_pagamento: '', data_vencimento: '' });
   const [salvando, setSalvando] = useState(false);
 
   const [alerta, setAlerta] = useState({ visivel: false, mensagem: '', tipo: 'sucesso' });
-  const mostrarAlerta = (mensagem, tipo = 'sucesso') => setAlerta({ visivel: true, mensagem, tipo });
-  const fecharAlerta = () => setAlerta({ ...alerta, visivel: false });
+  const mostrarAlerta = useCallback((mensagem, tipo = 'sucesso') => {
+    setAlerta({ visivel: true, mensagem, tipo });
+  }, []);
+  const fecharAlerta = useCallback(() => {
+    setAlerta((prev) => ({ ...prev, visivel: false }));
+  }, []);
 
-  const API_URL = 'https://erp-loja.onrender.com/api';
+  const authHeaders = useCallback(
+    () => ({
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${tokenGoogle}`,
+    }),
+    [tokenGoogle]
+  );
 
-  useEffect(() => {
-    // Segurança básica: Se não estiver logado no Google, expulsa.
-    if (!tokenGoogle) {
-      navigate('/');
-      return;
-    }
-    buscarUsuarios();
-  }, [tokenGoogle, navigate]);
-
-  const buscarUsuarios = async () => {
+  const buscarUsuarios = useCallback(async () => {
+    if (!tokenGoogle) return;
     setCarregando(true);
     try {
-      const response = await fetch(`${API_URL}/admin/usuarios`);
+      const response = await fetch(`${API_URL}/api/admin/usuarios`, {
+        headers: { Authorization: `Bearer ${tokenGoogle}` },
+      });
+
+      if (response.status === 401) {
+        limparSessao(true);
+        navigate('/', { replace: true });
+        return;
+      }
+      if (response.status === 403) {
+        mostrarAlerta('Acesso restrito a administradores.', 'erro');
+        navigate('/dashboard', { replace: true });
+        return;
+      }
       if (!response.ok) throw new Error('Erro ao buscar dados');
+
       const data = await response.json();
-      setUsuarios(data);
+      setUsuarios(Array.isArray(data) ? data : []);
     } catch (erro) {
       console.error(erro);
       mostrarAlerta('Erro ao conectar com o banco central.', 'erro');
     } finally {
       setCarregando(false);
     }
-  };
+  }, [tokenGoogle, limparSessao, navigate, mostrarAlerta]);
+
+  useEffect(() => {
+    if (!tokenGoogle) {
+      navigate('/', { replace: true });
+      return;
+    }
+    buscarUsuarios();
+  }, [tokenGoogle, navigate, buscarUsuarios]);
 
   const abrirModalEdicao = (usuario) => {
     setEditandoUsuario(usuario);
     setFormEdicao({
       plano: usuario.plano || 'Nenhum',
       status_pagamento: usuario.status_pagamento || 'inativo',
-      // Formata a data se existir, caso contrário deixa vazio
-      data_vencimento: usuario.data_vencimento || ''
+      data_vencimento: usuario.data_vencimento || '',
     });
   };
 
   const handleMudancaForm = (e) => {
-    setFormEdicao({ ...formEdicao, [e.target.name]: e.target.value });
+    setFormEdicao((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
   const handleSalvarEdicao = async (e) => {
@@ -65,75 +90,93 @@ export default function Operacoes() {
     fecharAlerta();
 
     try {
-      const response = await fetch(`${API_URL}/admin/atualizar-cliente`, {
+      const response = await fetch(`${API_URL}/api/admin/atualizar-cliente`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
           email: editandoUsuario.email,
           novoStatus: formEdicao.status_pagamento,
           novaData: formEdicao.data_vencimento || null,
-          novoPlano: formEdicao.plano
-        })
+          novoPlano: formEdicao.plano,
+        }),
       });
 
-      if (!response.ok) throw new Error('Falha ao atualizar');
-      
+      if (response.status === 401) {
+        limparSessao(true);
+        navigate('/', { replace: true });
+        return;
+      }
+
+      if (!response.ok) {
+        const erroDados = await response.json().catch(() => ({}));
+        throw new Error(erroDados.erro || 'Falha ao atualizar');
+      }
+
       mostrarAlerta('Assinatura atualizada com sucesso!');
       setEditandoUsuario(null);
-      buscarUsuarios(); // Recarrega a lista
+      buscarUsuarios();
     } catch (erro) {
       console.error(erro);
-      mostrarAlerta('Erro ao salvar as alterações.', 'erro');
+      mostrarAlerta(erro.message || 'Erro ao salvar as alterações.', 'erro');
     } finally {
       setSalvando(false);
     }
   };
 
-  // ==========================================================
-  // NOVA FUNÇÃO: APAGAR USUÁRIO
-  // ==========================================================
   const handleApagarUsuario = async (email) => {
-    const confirmacao = window.confirm(`CUIDADO: Tem certeza que deseja APAGAR DEFINITIVAMENTE o cliente "${email}"? Isso removerá o acesso dele imediatamente e não pode ser desfeito.`);
-    
+    const confirmacao = window.confirm(
+      `CUIDADO: Tem certeza que deseja APAGAR DEFINITIVAMENTE o cliente "${email}"? Isso removerá o acesso dele imediatamente e não pode ser desfeito.`
+    );
+
     if (!confirmacao) return;
 
     setCarregando(true);
     fecharAlerta();
 
     try {
-      const response = await fetch(`${API_URL}/admin/excluir-cliente`, {
+      const response = await fetch(`${API_URL}/api/admin/excluir-cliente`, {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
+        headers: authHeaders(),
+        body: JSON.stringify({ email }),
       });
 
-      if (!response.ok) throw new Error('Falha ao excluir');
-      
+      if (response.status === 401) {
+        limparSessao(true);
+        navigate('/', { replace: true });
+        return;
+      }
+
+      if (!response.ok) {
+        const erroDados = await response.json().catch(() => ({}));
+        throw new Error(erroDados.erro || 'Falha ao excluir');
+      }
+
       mostrarAlerta('Cliente apagado com sucesso!');
-      buscarUsuarios(); // Recarrega a lista sem o usuário excluído
+      buscarUsuarios();
     } catch (erro) {
       console.error(erro);
-      mostrarAlerta('Erro ao apagar o cliente.', 'erro');
+      mostrarAlerta(erro.message || 'Erro ao apagar o cliente.', 'erro');
     } finally {
       setCarregando(false);
     }
   };
 
-  // Estatísticas Rápidas
-  const totalUsuarios = usuarios.length;
-  const ativos = usuarios.filter(u => u.status_pagamento === 'ativo').length;
-  const inativos = totalUsuarios - ativos;
+  const usuariosFiltrados = useMemo(() => {
+    const termo = termoBusca.trim().toLowerCase();
+    if (!termo) return usuarios;
+    return usuarios.filter(
+      (u) =>
+        String(u.email || '').toLowerCase().includes(termo) ||
+        String(u.plano || '').toLowerCase().includes(termo)
+    );
+  }, [usuarios, termoBusca]);
 
-  const formatarData = (dataIso) => {
-    if (!dataIso) return 'Sem validade';
-    const partes = dataIso.split('-');
-    if (partes.length !== 3) return dataIso;
-    return `${partes[2]}/${partes[1]}/${partes[0]}`;
-  };
+  const totalUsuarios = usuarios.length;
+  const ativos = usuarios.filter((u) => u.status_pagamento === 'ativo').length;
+  const inativos = totalUsuarios - ativos;
 
   return (
     <div className="font-sans relative max-w-7xl mx-auto space-y-6 sm:space-y-8 p-4 sm:p-6 lg:p-8 w-full overflow-hidden">
-      
       {alerta.visivel && (
         <AlertaFlutuante mensagem={alerta.mensagem} tipo={alerta.tipo} onClose={fecharAlerta} />
       )}
@@ -144,10 +187,16 @@ export default function Operacoes() {
           <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight flex items-center gap-3">
             <span>⚙️</span> Controle de Operações
           </h2>
-          <p className="text-sm sm:text-base text-gray-500 mt-1">Gerencie as assinaturas e acessos do seu ERP SaaS.</p>
+          <p className="text-sm sm:text-base text-gray-500 mt-1">
+            Gerencie as assinaturas e acessos do seu ERP SaaS.
+          </p>
         </div>
-        
-        <button onClick={buscarUsuarios} className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition-colors shadow-sm text-sm flex items-center justify-center gap-2">
+
+        <button
+          type="button"
+          onClick={buscarUsuarios}
+          className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition-colors shadow-sm text-sm flex items-center justify-center gap-2 cursor-pointer"
+        >
           🔄 Atualizar Dados
         </button>
       </div>
@@ -155,26 +204,44 @@ export default function Operacoes() {
       {/* ESTATÍSTICAS */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 w-full">
         <div className="bg-white p-5 sm:p-6 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center text-2xl">👥</div>
+          <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center text-2xl">
+            👥
+          </div>
           <div>
             <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Total Cadastrados</p>
             <p className="text-2xl font-black text-gray-900">{totalUsuarios}</p>
           </div>
         </div>
         <div className="bg-white p-5 sm:p-6 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 rounded-full bg-green-50 text-green-600 flex items-center justify-center text-2xl">✅</div>
+          <div className="w-12 h-12 rounded-full bg-green-50 text-green-600 flex items-center justify-center text-2xl">
+            ✅
+          </div>
           <div>
             <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Lojistas Ativos</p>
             <p className="text-2xl font-black text-green-600">{ativos}</p>
           </div>
         </div>
         <div className="bg-white p-5 sm:p-6 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 rounded-full bg-orange-50 text-orange-600 flex items-center justify-center text-2xl">⚠️</div>
+          <div className="w-12 h-12 rounded-full bg-orange-50 text-orange-600 flex items-center justify-center text-2xl">
+            ⚠️
+          </div>
           <div>
             <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Inativos / Vencidos</p>
             <p className="text-2xl font-black text-orange-600">{inativos}</p>
           </div>
         </div>
+      </div>
+
+      {/* BARRA DE BUSCA */}
+      <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center">
+        <span className="text-gray-400 text-lg ml-1 mr-3">🔍</span>
+        <input
+          type="text"
+          placeholder="Buscar por e-mail ou plano..."
+          value={termoBusca}
+          onChange={(e) => setTermoBusca(e.target.value)}
+          className="w-full bg-transparent border-none focus:outline-none text-gray-800 font-medium placeholder-gray-400 text-sm"
+        />
       </div>
 
       {/* TABELA DE ASSINANTES */}
@@ -193,43 +260,62 @@ export default function Operacoes() {
             <tbody className="divide-y divide-gray-50">
               {carregando ? (
                 <tr>
-                  <td colSpan="5" className="p-8 text-center text-gray-400 font-medium">Carregando base de dados...</td>
+                  <td colSpan="5" className="p-8 text-center text-gray-400 font-medium">
+                    Carregando base de dados...
+                  </td>
                 </tr>
-              ) : usuarios.length === 0 ? (
+              ) : usuariosFiltrados.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="p-8 text-center text-gray-400 font-medium">Nenhum usuário registrado ainda.</td>
+                  <td colSpan="5" className="p-8 text-center text-gray-400 font-medium">
+                    Nenhum usuário encontrado.
+                  </td>
                 </tr>
               ) : (
-                usuarios.map((user) => (
+                usuariosFiltrados.map((user) => (
                   <tr key={user.email} className="hover:bg-gray-50 transition-colors">
                     <td className="p-4 sm:p-5">
                       <p className="font-extrabold text-gray-900 text-sm">{user.email}</p>
-                      {user.is_admin ? <span className="inline-block mt-1 bg-purple-100 text-purple-700 text-[9px] font-bold px-2 py-0.5 rounded uppercase tracking-wider">Administrador</span> : null}
+                      {user.is_admin ? (
+                        <span className="inline-block mt-1 bg-purple-100 text-purple-700 text-[9px] font-bold px-2 py-0.5 rounded uppercase tracking-wider">
+                          Administrador
+                        </span>
+                      ) : null}
                     </td>
                     <td className="p-4 sm:p-5 text-center">
-                      <span className="text-xs font-bold text-gray-700 bg-gray-100 px-2.5 py-1 rounded-md">{user.plano}</span>
+                      <span className="text-xs font-bold text-gray-700 bg-gray-100 px-2.5 py-1 rounded-md">
+                        {user.plano}
+                      </span>
                     </td>
                     <td className="p-4 sm:p-5 text-center">
-                      <span className={`inline-block px-3 py-1 text-[10px] sm:text-xs font-bold rounded-lg tracking-wide uppercase ${user.status_pagamento === 'ativo' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                      <span
+                        className={`inline-block px-3 py-1 text-[10px] sm:text-xs font-bold rounded-lg tracking-wide uppercase ${
+                          user.status_pagamento === 'ativo'
+                            ? 'bg-green-100 text-green-800'
+                            : user.status_pagamento === 'vencido'
+                              ? 'bg-yellow-100 text-yellow-800'
+                              : 'bg-red-100 text-red-800'
+                        }`}
+                      >
                         {user.status_pagamento}
                       </span>
                     </td>
                     <td className="p-4 sm:p-5 text-center hidden sm:table-cell text-sm font-semibold text-gray-600">
-                      {formatarData(user.data_vencimento)}
+                      {user.data_vencimento ? formataDataBrasil(user.data_vencimento) : 'Sem validade'}
                     </td>
                     <td className="p-4 sm:p-5 text-center">
                       <div className="flex items-center justify-center gap-2">
-                        <button 
+                        <button
+                          type="button"
                           onClick={() => abrirModalEdicao(user)}
-                          className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-[10px] sm:text-xs font-bold transition-colors shadow-sm"
+                          className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-[10px] sm:text-xs font-bold transition-colors shadow-sm cursor-pointer"
                         >
                           ✏️ Gerir
                         </button>
-                        {/* Se for o admin logado, não deixa ele apagar a própria conta para evitar bloqueios acidentais */}
                         {!user.is_admin && (
-                          <button 
+                          <button
+                            type="button"
                             onClick={() => handleApagarUsuario(user.email)}
-                            className="px-3 py-1.5 bg-red-50 text-red-700 hover:bg-red-100 rounded-lg text-[10px] sm:text-xs font-bold transition-colors shadow-sm"
+                            className="px-3 py-1.5 bg-red-50 text-red-700 hover:bg-red-100 rounded-lg text-[10px] sm:text-xs font-bold transition-colors shadow-sm cursor-pointer"
                           >
                             🗑️
                           </button>
@@ -252,31 +338,36 @@ export default function Operacoes() {
               <h3 className="text-xl font-black text-gray-900">Gerenciar Assinatura</h3>
               <p className="text-sm font-medium text-gray-500 mt-1 truncate">{editandoUsuario.email}</p>
             </div>
-            
+
             <form onSubmit={handleSalvarEdicao} className="p-6 sm:p-8 space-y-5 bg-gray-50">
-              
               <div className="flex flex-col w-full">
-                <label className="mb-2 text-xs font-bold text-gray-700 uppercase tracking-wider">Status da Conta</label>
-                <select 
-                  name="status_pagamento" 
-                  value={formEdicao.status_pagamento} 
+                <label className="mb-2 text-xs font-bold text-gray-700 uppercase tracking-wider">
+                  Status da Conta
+                </label>
+                <select
+                  name="status_pagamento"
+                  value={formEdicao.status_pagamento}
                   onChange={handleMudancaForm}
                   className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 font-bold text-gray-900 transition-shadow shadow-sm outline-none"
                 >
                   <option value="ativo">✅ Ativo (Liberado)</option>
                   <option value="inativo">🚫 Inativo (Bloqueado)</option>
-                  <option value="vencido">⚠️ Vencido (Cobrar)</option>
+                  <option value="vencido">⚠️ Vencido (Bloqueado / Cobrar)</option>
                 </select>
               </div>
 
               <div className="flex flex-col w-full">
-                <label className="mb-2 text-xs font-bold text-gray-700 uppercase tracking-wider">Plano Vigente</label>
-                <select 
-                  name="plano" 
-                  value={formEdicao.plano} 
+                <label className="mb-2 text-xs font-bold text-gray-700 uppercase tracking-wider">
+                  Plano Vigente
+                </label>
+                <select
+                  name="plano"
+                  value={formEdicao.plano}
                   onChange={handleMudancaForm}
                   className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 font-bold text-gray-900 transition-shadow shadow-sm outline-none"
                 >
+                  <option value="Dono">Dono (Vitalício)</option>
+                  <option value="Teste 30 Dias">Teste 30 Dias</option>
                   <option value="Teste">Plano de Teste</option>
                   <option value="Mensal">Mensal</option>
                   <option value="Trimestral">Trimestral</option>
@@ -286,9 +377,11 @@ export default function Operacoes() {
               </div>
 
               <div className="flex flex-col w-full">
-                <label className="mb-2 text-xs font-bold text-gray-700 uppercase tracking-wider">Data de Vencimento</label>
-                <input 
-                  type="date" 
+                <label className="mb-2 text-xs font-bold text-gray-700 uppercase tracking-wider">
+                  Data de Vencimento
+                </label>
+                <input
+                  type="date"
                   name="data_vencimento"
                   value={formEdicao.data_vencimento}
                   onChange={handleMudancaForm}
@@ -297,19 +390,32 @@ export default function Operacoes() {
               </div>
 
               <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-4 border-t border-gray-200 mt-6">
-                <button type="button" onClick={() => setEditandoUsuario(null)} disabled={salvando} className="w-full sm:w-auto px-5 py-3 text-gray-600 font-bold text-sm hover:bg-gray-200 rounded-xl transition-colors">
+                <button
+                  type="button"
+                  onClick={() => setEditandoUsuario(null)}
+                  disabled={salvando}
+                  className="w-full sm:w-auto px-5 py-3 text-gray-600 font-bold text-sm hover:bg-gray-200 rounded-xl transition-colors"
+                >
                   Cancelar
                 </button>
-                <button type="submit" disabled={salvando} className="w-full sm:w-auto px-8 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md transition-transform transform hover:-translate-y-0.5 flex items-center justify-center gap-2">
-                  {salvando ? <><span className="animate-spin">⏳</span> Salvando...</> : 'Salvar Alterações'}
+                <button
+                  type="submit"
+                  disabled={salvando}
+                  className="w-full sm:w-auto px-8 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md transition-transform transform hover:-translate-y-0.5 flex items-center justify-center gap-2"
+                >
+                  {salvando ? (
+                    <>
+                      <span className="animate-spin">⏳</span> Salvando...
+                    </>
+                  ) : (
+                    'Salvar Alterações'
+                  )}
                 </button>
               </div>
-
             </form>
           </div>
         </div>
       )}
-
     </div>
   );
 }

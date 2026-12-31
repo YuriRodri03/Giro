@@ -9,7 +9,7 @@ export default function Privacidade() {
             ← Voltar para o Início
           </Link>
           <h1 className="text-3xl font-black text-gray-900 mb-2">Políticas de Privacidade</h1>
-          <p className="text-gray-500">Última atualização: {new Date().toLocaleDateString()}</p>
+          <p className="text-gray-500">Última atualização: 31/12/2026</p>
         </div>
 
         <div className="space-y-8 text-gray-600 text-base leading-relaxed">
