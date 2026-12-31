@@ -94,30 +94,28 @@ export default function Home() {
   const instagramUrl = import.meta.env.VITE_INSTAGRAM_URL || '';
 
   return (
-    <div className="relative bg-gray-50 overflow-hidden font-sans min-h-screen flex flex-col items-center">
+    <div className="relative bg-gray-50 overflow-x-clip font-sans min-h-dvh w-full flex flex-col items-center">
       {alerta.visivel && (
         <AlertaFlutuante mensagem={alerta.mensagem} tipo={alerta.tipo} onClose={fecharAlerta} />
       )}
 
+      {/* Fundo suave com radial-gradient puro (sem filter: blur pesado, evitando artefatos pretos de GPU no iOS Safari) */}
       <div
-        className="absolute inset-y-0 h-full w-full opacity-30 pointer-events-none"
+        aria-hidden="true"
+        className="absolute inset-0 pointer-events-none"
         style={{
-          backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)',
-          backgroundSize: '32px 32px',
+          backgroundImage:
+            'radial-gradient(600px circle at 15% 6%, rgba(191, 219, 254, 0.55) 0%, rgba(191, 219, 254, 0) 70%), radial-gradient(520px circle at 88% 24%, rgba(199, 210, 254, 0.42) 0%, rgba(199, 210, 254, 0) 70%), radial-gradient(rgba(203, 213, 225, 0.45) 1px, transparent 1px)',
+          backgroundSize: '100% 100%, 100% 100%, 32px 32px',
         }}
       ></div>
-      <div className="absolute top-0 left-[-10%] w-[60%] sm:w-[40%] h-[40%] rounded-full bg-blue-200/50 blur-[100px] sm:blur-[120px] pointer-events-none"></div>
-      <div className="absolute bottom-0 right-[-10%] w-[50%] sm:w-[30%] h-[30%] rounded-full bg-indigo-200/50 blur-[100px] sm:blur-[120px] pointer-events-none"></div>
 
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-12 sm:pt-24 sm:pb-16 z-10 w-full text-center">
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-600 border border-blue-500 text-white font-bold text-xs sm:text-sm tracking-wide mb-6 sm:mb-8 shadow-sm animate-fade-in-down">
+      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-12 sm:pt-24 sm:pb-16 z-10 w-full text-center">
+        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-600 border border-blue-500 text-white font-bold text-xs sm:text-sm tracking-wide mb-6 sm:mb-8 shadow-sm animate-fade-in">
           <Cloud className="w-4 h-4" />O seu negócio conectado na Nuvem
         </div>
 
-        <h1
-          className="text-4xl sm:text-5xl lg:text-7xl font-black text-gray-900 tracking-tight mb-4 sm:mb-6 leading-tight animate-fade-in-down"
-          style={{ animationDelay: '100ms' }}
-        >
+        <h1 className="text-4xl sm:text-5xl lg:text-7xl font-black text-gray-900 tracking-tight mb-4 sm:mb-6 leading-tight animate-fade-in">
           Gestão{' '}
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-indigo-600">
             simples e poderosa
@@ -126,8 +124,8 @@ export default function Home() {
         </h1>
 
         <p
-          className="mt-4 text-base sm:text-lg lg:text-xl text-gray-600 mb-8 sm:mb-10 max-w-3xl mx-auto animate-fade-in-down font-medium leading-relaxed"
-          style={{ animationDelay: '200ms' }}
+          className="mt-4 text-base sm:text-lg lg:text-xl text-gray-600 mb-8 sm:mb-10 max-w-3xl mx-auto animate-fade-in font-medium leading-relaxed"
+          style={{ animationDelay: '120ms' }}
         >
           O GIRO é um aplicativo de gestão financeira e controle de estoque criado para pequenos lojistas. Organize suas vendas, despesas e carnês armazenando os dados exclusivamente na sua própria conta do Google Drive — com privacidade e controle total.
         </p>
